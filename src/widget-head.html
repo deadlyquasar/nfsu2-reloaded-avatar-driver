@@ -8,7 +8,7 @@
   "manifestVersion": 1,
   "id": "avatar-driver.%SLUG%",
   "name": "%NAME_JSON% in the Car",
-  "version": "0.4.0",
+  "version": "0.5.1",
   "author": "DangerDook & Claude",
   "description": "%NAME_JSON% drives your car, or poses in and around it. Windows and masks decide what shows. Alt+J sets it up. Only you see it.",
   "games": ["ug2"],
@@ -41,13 +41,17 @@
   #lines { fill: none; stroke: #ffd24a; stroke-width: 1.5; }
   #lines .rest { stroke-opacity: .45; stroke-dasharray: 5 4; }
   #lines .block { stroke: #ff6a5a; stroke-dasharray: 5 4; }
-  #lines .car { stroke: #6cff8a; }
+  #lines .car, #lines .trace, #lines .sight { stroke: #6cff8a; }
+  #lines .lid { stroke: #6fd3ff; stroke-dasharray: 5 4; }
+  #lines text { stroke: none; font: bold 14px system-ui, sans-serif; }
+  #area { position: fixed; pointer-events: auto; cursor: crosshair; touch-action: none; border: 1px dashed rgba(108,255,138,.5); }
   .grab { position: fixed; border-radius: 50%; border: 2px solid #fff; background: rgba(20,22,28,.45); pointer-events: auto; cursor: grab; touch-action: none; width: 22px; height: 22px; margin: -11px 0 0 -11px; }
   .grab.soft { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-color: #6fd3ff; }
   .grab.pt { border-color: #ffd24a; background: rgba(255,210,74,.25); }
   .grab.pt.weak { border-color: #ff5a4a; background: rgba(255,90,74,.35); }
   .grab.on { background: #ffd24a; border-color: #000; }
-  .grab.edge { width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-color: #ffd24a; background: #17181b; }
+  .grab.plus { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: rgba(14,15,18,.85); border: 1.5px solid #6cff8a; color: #6cff8a; font: bold 15px/14px system-ui, sans-serif; text-align: center; user-select: none; }
+  .grab.plus:hover { background: #6cff8a; color: #10181b; }
   .grab.mid { width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #fff; border-radius: 6px; cursor: move; }
   .grab.drag { cursor: grabbing; }
   #panel { position: fixed; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid #434956; background: rgba(14,15,18,.95); color: #e9ebf0; font: 12px/1.35 system-ui, sans-serif; pointer-events: auto; }
@@ -55,10 +59,31 @@
   #pbar b { flex: 1; font-size: 13px; }
   #panel #pbar button { margin: 0; min-width: 26px; padding: 2px 6px; }
   #pbody { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 14px; }
-  #pcols { column-width: 215px; column-gap: 18px; }
-  #pcols label, #pcols p, #pcols div { break-inside: avoid; }
+  #ptabs, #psub, #pfoot { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; background: #1b1e25; }
+  #ptabs { padding-bottom: 5px; }
+  #panel #ptabs button, #panel #psub button, #panel #pfoot button { margin: 0; }
+  #panel #ptabs button { flex: 1 1 auto; font-weight: 600; }
+  #psub { background: #14323a; padding: 5px 10px; }
+  #panel #psub button { flex: 1 1 auto; background: #1f4a55; border-color: #34717f; }
+  #panel #psub button.on { background: #6fd3ff; border-color: #6fd3ff; color: #10181b; }
+  #pfoot { padding: 6px 22px; border-top: 1px solid #434956; }
+  #panel #pfoot [data-do=undo] { font-weight: 600; margin-right: auto; }
+  #panel button:disabled { opacity: .4; cursor: default; }
+  #panel hr { border: 0; border-top: 1px solid #566; margin: 11px 0 9px; }
+  #pcols .sec, .cols { column-width: 205px; column-gap: 18px; }
+  #pcols .sec.one { column-width: auto; }
+  #panel .sec > h2:first-child, #panel .two h2:first-child, #panel .cols h2:first-child { margin-top: 0; }
+  #pcols .sec > div { break-inside: avoid; } #pcols .sec > div.cols, #pcols .sec > div.two { break-inside: auto; }
+  .two { display: flex; flex-wrap: wrap; gap: 6px 18px; } .two > div { flex: 1 1 200px; min-width: 0; }
+  .nud { display: flex; align-items: flex-end; gap: 5px; break-inside: avoid; } .nud label { flex: 1; min-width: 0; } #panel .nud button { width: 24px; padding: 1px 0; margin: 0; }
+  #panel .steps { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; margin-top: 7px; break-inside: avoid; } #panel .steps button { margin: 0; padding: 2px 7px; } .steps span { flex: 1 0 auto; }
+  #panel .drop { display: block; width: 100%; text-align: left; background: #17191f; } #panel .drop::after { content: '\25be'; float: right; } #panel .drop.open::after { content: '\25b4'; }
+  #pcols label, #pcols p, #pcols .rowlist { break-inside: avoid; }
   #pcols h2 { break-after: avoid; }
-  #panel.small #pbody, #panel.small .psize { display: none; }
+  #panel .rowlist { max-height: 190px; overflow: auto; border: 1px solid #434956; border-radius: 6px; margin: 4px 0; }
+  #panel .rowlist button { display: block; width: 100%; margin: 0; border: 0; border-radius: 0; background: none; text-align: left; }
+  #panel .rowlist button.on { background: #ffd24a; }
+  #panel.small #pbody, #panel.small #ptabs, #panel.small #psub, #panel.small #pfoot, #panel.small .psize { display: none; }
   .psize { position: absolute; bottom: 0; right: 0; width: 18px; height: 18px; touch-action: none; cursor: nwse-resize; border-right: 4px solid #ffd24a; border-bottom: 4px solid #ffd24a; border-bottom-right-radius: 9px; }
   #panel h2 { font-size: 12px; margin: 10px 0 2px; color: #ffd24a; }
   #panel p { margin: 0 0 6px; color: #aeb4c0; }
@@ -74,6 +99,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
-<svg id="lines" hidden><path id="lCar" class="car"></path><path id="lRest" class="rest"></path><path id="lBlock" class="block"></path><path id="lNow"></path></svg>
+<svg id="lines" hidden><path id="lCar" class="car"></path><path id="lRest" class="rest"></path><path id="lBlock" class="block"></path><path id="lNow"></path><path id="lLid" class="lid"></path><path id="lTrace" class="trace"></path><path id="lSight" class="sight"></path><g id="lMarks"></g></svg>
+<div id="area" hidden></div>
 <div id="grabs"></div>
-<div id="panel" data-widget-interactive hidden><div id="pbar"><b>%NAME_HTML% in the car</b><button type="button" data-do="psmall" title="Fold up">&#8211;</button><button type="button" data-do="done" title="Done">&#10005;</button></div><div id="pbody"></div><div class="psize"></div></div>
+<div id="panel" data-widget-interactive hidden><div id="pbar"><b>%NAME_HTML% in the car</b><button type="button" data-do="psmall" title="Fold up">&#8211;</button><button type="button" data-do="done" title="Done">&#10005;</button></div><div id="ptabs"></div><div id="psub"></div><div id="pbody"></div><div id="pfoot"></div><div class="psize"></div></div>
