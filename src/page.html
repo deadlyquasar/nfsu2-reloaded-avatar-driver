@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFSU2 Reloaded Avatar Driver: put your character in your car</title>
+<meta name="description" content="Turn a VRM, GLB or FBX avatar into a widget for nfsu2.xyz that drives your car. Runs in your browser, nothing is uploaded.">
+<style>
+  :root { --bg: #14161b; --card: #1c1f26; --line: #343a46; --text: #e8eaef; --dim: #a4abb8; --hot: #ffd24a; --bad: #ff9a8c; --good: #7fe39a; color-scheme: dark; }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 27px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -.01em; } header p { margin: 0; color: var(--dim); max-width: 68ch; }
+  main { display: grid; grid-template-columns: minmax(330px, 440px) 1fr; gap: 26px; margin-top: 24px; align-items: start; }
+  section { border-top: 1px solid var(--line); padding: 16px 0 18px; } h2 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0 0 10px; } .dim { color: var(--dim); font-size: 13.5px; } .bad { color: var(--bad); } .good { color: var(--good); }
+  #drop { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 26px 18px; text-align: center; cursor: pointer; background: var(--card); } #drop:hover, #drop.over, #drop:focus-within { border-color: var(--hot); } #drop b { display: block; font-size: 16px; } #drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  button, .btn { font: inherit; color: var(--text); background: #2a2f39; border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; cursor: pointer; } button:hover { border-color: #667085; } button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; } button:disabled { opacity: .5; cursor: default; }
+  button.main { background: var(--hot); border-color: var(--hot); color: #17181b; font-weight: 600; padding: 10px 18px; font-size: 16px; }
+  label.row { display: grid; grid-template-columns: 132px 1fr; gap: 10px; align-items: center; margin: 5px 0; font-size: 14px; } select, input[type=text] { font: inherit; font-size: 14px; width: 100%; min-width: 0; color: var(--text); background: #0f1115; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; } label.row.lack { color: var(--bad); } label.row.lack select { border-color: var(--bad); }
+  label.tick { display: flex; gap: 9px; align-items: center; padding: 3px 0; font-size: 14px; } label.tick span { flex: 1; min-width: 0; overflow-wrap: anywhere; } label.tick i { font-style: normal; color: var(--dim); font-size: 13px; } input { accent-color: var(--hot); } input[type=range] { width: 100%; }
+  .part + .part { border-top: 1px solid #262b35; } .picks { display: flex; gap: 6px; padding: 0 0 6px 24px; } .picks select { font-size: 13px; padding: 3px 6px; } .picks select[data-solid] { flex: 0 0 122px; }
+  details { margin-top: 6px; } summary { cursor: pointer; color: var(--dim); font-size: 14px; } .list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+  #view { position: sticky; top: 16px; } #frame { width: 100%; height: min(66vh, 640px); border: 1px solid var(--line); border-radius: 10px; background: #20242c; overflow: hidden; position: relative; } #frame iframe { width: 100%; height: 100%; border: 0; display: block; } #empty, #busy { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--dim); padding: 20px; } #busy { background: rgba(20, 22, 27, .72); color: var(--text); }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } ol { padding-left: 20px; margin: 0; } li { margin: 4px 0; } footer { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 14px; } a { color: var(--hot); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } #view { position: static; } #frame { height: 56vh; } .wrap { padding: 20px 16px 40px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Put your avatar in your car</h1><p>Turn a VRM, GLB or FBX character into a widget for nfsu2.xyz. It drives your car, leans into corners and poses wherever you put it. The avatar stays on this computer: nothing is uploaded.</p></header>
+<main>
+<div>
+  <section><h2>1. Choose your avatar</h2><label id="drop"><input type="file" id="file" multiple accept=".vrm,.glb,.fbx,.ht,.meta,.png,.jpg,.jpeg,.webp"><b>Drop a .vrm, .glb or .fbx here</b><span class="dim">With an FBX, drop its texture pictures too, and its .ht or .meta file if you have one. All at once, or one after another.</span></label><p id="fileSays" class="dim" style="margin-top:10px" role="status"></p>
+    <details><summary>Where to find these in a VRChat project</summary><p class="dim" style="margin-top:6px">In Unity, right-click the avatar's FBX and choose "Show in Explorer". The .fbx.meta file beside it lists the bones; a Human Template (.ht) does the same. The textures are PNG files, usually in a folder nearby. Take the colour ones, not the normal maps or masks. PSD and TGA pictures have to be saved as PNG first.</p><p class="dim">Special shaders, hair and cloth physics, and outfit switches don't come along.</p></details></section>
+  <div id="rest" hidden>
+    <section><h2>2. Check the bones</h2><p id="boneSays"></p><details id="boneBox"><summary>See or change them</summary><div id="bones" class="list"></div></details></section>
+    <section><h2>3. What to include</h2><p class="dim">Switch off outfits and accessories you don't want. If a part has holes or is missing, set it to Solid.</p><div id="parts" class="list"></div>
+      <label class="row"><span>Triangles</span><span><input type="range" id="tris" min="8000" max="100000" step="1000"><span id="trisSays" class="dim"></span></span></label>
+      <label class="row"><span>Picture size</span><select id="tex"><option value="512">512, smallest file</option><option value="1024" selected>1024, good for most</option><option value="2048">2048, large file</option></select></label></section>
+    <section><h2>4. Faces</h2><p class="dim">Which face shapes to use. Blinking and singing happen by themselves.</p><div id="faces"></div></section>
+    <section><h2>5. Name it and download</h2><label class="row"><span>Name</span><input type="text" id="name" maxlength="24"></label><p id="says" role="status"></p><button type="button" class="main" id="get" disabled>Download the widget</button>
+      <details style="margin-top:14px" open><summary>How to use it in the game</summary><ol class="dim" style="margin-top:6px"><li>Add the downloaded file as a widget in nfsu2.xyz.</li><li>Get into a car and press Alt+J.</li><li>Pick a pose and drag the white dots until your avatar sits right.</li><li>Under "Windows and masks", drag the window corners onto the real windows. Each car keeps its own.</li></ol></details></section>
+  </div>
+</div>
+<div id="view"><div id="frame"><div id="empty">Your avatar appears here, in a test car.</div><div id="busy" hidden>Working on it...</div></div>
+  <div class="tools" id="tools" hidden><button type="button" data-m='{"pose":"drive","there":1,"cam":{"az":52,"el":11,"dist":3.3,"t":[-0.2,0.12,0.82]}}'>Driving</button><button type="button" data-m='{"pose":"stand","there":1,"cam":{"az":62,"el":8,"dist":4,"t":[0.1,0.9,0.75]}}'>Standing</button><button type="button" data-m='{"pose":"trunk","there":1,"cam":{"az":150,"el":14,"dist":3.8,"t":[-1.7,0,0.9]}}'>On the trunk</button><button type="button" data-m='{"do":"drive"}'>Test drive</button><button type="button" data-m='{"do":"panel"}'>Open its panel</button></div>
+  <p class="dim" id="tip" style="margin-top:8px" hidden>Drag to look around, scroll to zoom. The panel is the same one you get in the game.</p></div>
+</main>
+<footer class="dim"><p><b>Before you share a finished widget:</b> it contains your whole avatar, and people could take it out again. Many avatar licenses don't allow that. Keep yours private unless the creator says it's fine. This page itself has no avatar in it, so share it freely.</p><p>By DangerDook &amp; Claude. Not connected to nfsu2.xyz or EA. Mesh simplification by <a href="https://github.com/zeux/meshoptimizer">meshoptimizer</a>, &copy; Arseny Kapoulkine, MIT license.</p></footer>
+</div>
+<script>/*MESHOPT*/</script>
+<script>/*FBX*/</script>
+<script>/*CONVERT*/</script>
+<script>
+(() => {
+  'use strict'; const TEMPLATE = /*TEMPLATE*/null, STAGE = /*STAGE*/null, $ = (id) => document.getElementById(id), esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), num = (x) => Math.round(x).toLocaleString('en');
+  const FACE = { blink: 'Blink', open: 'Mouth open', happy: 'Happy', smug: 'Smug', growl: 'Angry', shock: 'Startled' }; let G = null, A = null, S = null, human = null, pics = [], main = null, made = null, run = 0, timer = 0, url = '';
+  const EXT = (n) => (n.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+  async function open(list) { // one avatar, and whatever belongs to it
+    const files = [...(list || [])]; if (!files.length) return; const says = $('fileSays'), fresh = files.find((f) => /^(vrm|glb|fbx|gltf|blend|unitypackage|prefab|vrca)$/.test(EXT(f.name))), more = files.filter((f) => f !== fresh); says.className = 'dim'; says.textContent = 'Reading...'; $('busy').hidden = false; await new Promise((r) => setTimeout(r, 30));
+    try {
+      if (fresh) { if (main) { human = null; pics = []; } G = A = S = null; main = fresh; } /* what was dropped before the avatar belongs to it */ const odd = [];
+      for (const f of more) { const e = EXT(f.name); if (e === 'ht' || e === 'meta') { const h = FBX.human(await f.text()); if (h) human = h; else odd.push(`${f.name} has no bone list in it.`); } else if (/^(png|jpe?g|webp)$/.test(e)) { pics = pics.filter((p) => p.name !== f.name); pics.push(f); } else odd.push(/^(psd|tga|tif|tiff|exr)$/.test(e) ? `Save ${f.name} as PNG first.` : `${f.name} can't be used here.`); }
+      if (!main) { $('busy').hidden = true; if (fresh === undefined && files.length === 1 && !human && !pics.length) { Convert.parse(await files[0].arrayBuffer(), files[0].name).catch((e) => { says.className = 'bad'; says.textContent = e.message; }); return; } says.textContent = 'Got it. Now drop the avatar itself: a .fbx, .glb or .vrm.'; return; }
+      const again = !fresh && S; if (!G) G = await Convert.parse(await main.arrayBuffer(), main.name); A = Convert.analyse(G, human); Convert.matchPictures(G, A, pics); const solid = await Convert.solids(G, A);
+      if (!again) S = { faces: { ...A.faces }, hide: new Set(A.mats.some((m) => !m.loose) ? A.mats.filter((m) => m.loose).map((m) => m.k) : []), tris: Math.min(Convert.HEAVY + 10000, Math.max(8000, Math.ceil(A.tris / 1000) * 1000)), tex: 1024, name: clean(A.title || main.name.replace(/\.[^.]+$/, '')) }; if (!again || more.some((f) => /^(ht|meta)$/.test(EXT(f.name)))) S.map = { ...A.map }; S.solid = solid;
+      const bare = A.mats.filter((m) => { const M = G.json.materials?.[m.k]; return M?.wants && !M.pbrMetallicRoughness?.baseColorTexture; }); says.innerHTML = `${esc(main.name)}: ${num(A.tris)} triangles.${human ? ' Bones from your Unity file.' : ''}${pics.length ? ` ${pics.length} picture${pics.length > 1 ? 's' : ''} added.` : ''}${bare.length ? ` <span class="bad">No picture yet for ${esc(bare.map((m) => `${m.name} (${G.json.materials[m.k].wants})`).join(', '))}. Drop it here, or pick one below.</span>` : ''}${odd.length ? ` <span class="bad">${esc(odd.join(' '))}</span>` : ''}`;
+    } catch (e) { G = A = S = main = null; made = null; $('rest').hidden = true; $('busy').hidden = true; says.className = 'bad'; says.textContent = e instanceof Convert.Problem ? e.message : `This file could not be read (${e.message}).`; if (!(e instanceof Convert.Problem)) console.error(e); return; }
+    $('rest').hidden = false; $('name').value = S.name; $('tex').value = String(S.tex); const t = $('tris'); t.max = Math.max(9000, Math.min(120000, Math.ceil(A.tris / 1000) * 1000)); t.value = S.tris; bones(); parts(); faces(); trisSays(); make(0);
+  }
+  const clean = (s) => s.replace(/[_\-.]+/g, ' ').replace(/[<>&"'`\\;]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'My avatar';
+  function bones() {
+    const lack = Convert.missing(S.map), p = $('boneSays'), n = Object.values(S.map).filter((x) => x !== undefined).length; p.className = lack.length ? 'bad' : 'good'; p.textContent = lack.length ? `Could not find: ${lack.map(Convert.label).join(', ')}. Choose them below.` : `All found: ${n} bones matched. If it looks right in the test car, there is nothing to do.`; if (lack.length) $('boneBox').open = true;
+    const all = A.nodes.filter((q) => A.bone.has(q.i)), opts = (now) => `<option value="">Not there</option>${all.map((q) => `<option value="${q.i}" ${q.i === now ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}`, keys = [...Convert.MAIN, ...Convert.PAIRS.flatMap((k) => [k + '.L', k + '.R']), 'Eye.L', 'Eye.R', 'Ear01.L', 'Ear01.R', 'Tail01'];
+    $('bones').innerHTML = keys.map((k) => `<label class="row ${lack.includes(k) ? 'lack' : ''}"><span>${k === 'Tail01' ? 'Tail' : Convert.label(k)}${Convert.NEED.includes(k) ? '' : ' <i class="dim">(optional)</i>'}</span><select data-bone="${k}">${opts(S.map[k])}</select></label>`).join('');
+  }
+  const parts = () => { $('parts').innerHTML = A.mats.map((m) => { const M = G.json.materials?.[m.k], own = !M?.wants && (M?.keep?.[0] || M?.pbrMetallicRoughness)?.baseColorTexture, pickable = M && (pics.length || M.wants), clear = m.alpha !== 'OPAQUE'; return `<div class="part"><label class="tick"><input type="checkbox" data-part="${m.k}" ${S.hide.has(m.k) ? '' : 'checked'}><span>${esc(m.name)}</span><i>${num(m.tris)}</i></label>${pickable || clear ? `<div class="picks">${pickable ? `<select data-pic="${m.k}" aria-label="${esc(m.name)}: picture"><option value="">${own ? 'Its own picture' : M.wants && !M.picked && M.pbrMetallicRoughness?.baseColorTexture ? 'Its own picture' : 'No picture'}</option>${pics.map((p, i) => `<option value="${i}" ${M.picked === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}${clear ? `<select data-solid="${m.k}" aria-label="${esc(m.name)}: see-through or solid"><option value="">See-through</option><option value="1" ${S.solid.has(m.k) ? 'selected' : ''}>Solid</option></select>` : ''}</div>` : ''}</div>`; }).join(''); };
+  const trisSays = () => { const all = A.mats.reduce((s, m) => s + (S.hide.has(m.k) ? 0 : m.tris), 0); $('trisSays').textContent = S.tris >= all ? `${num(all)}: all of them` : `About ${num(S.tris)} of ${num(all)}`; };
+  function faces() { const v = [...A.vrmFace.keys()].map((k) => ['vrm:' + k, 'VRM: ' + k]), t = [...A.targets.keys()].map((k) => [JSON.stringify([k]), k]), known = new Set([...v, ...t].map((x) => x[0])); if (!v.length && !t.length) { $('faces').innerHTML = '<p class="dim">This avatar has no face shapes, so the face stays as it is.</p>'; return; } $('faces').innerHTML = Object.entries(FACE).map(([k, l]) => { const now = S.faces[k], more = now && !known.has(now) ? [[now, JSON.parse(now).join(' + ')]] : []; return `<label class="row"><span>${l}</span><select data-face="${k}"><option value="">None</option>${[...more, ...v, ...t].map(([a, b]) => `<option value="${esc(a)}" ${a === now ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></label>`; }).join(''); }
+  const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'avatar';
+  function widget(data) { // the finished file
+    const text = (s) => JSON.stringify(s).slice(1, -1).replace(/</g, '\\u003c'), fill = { '%NAME_JSON%': text(data.name), '%NAME_HTML%': esc(data.name), '%SLUG%': slug(data.name), '/*MODEL*/null': JSON.stringify(data).replace(/</g, '\\u003c') }; return TEMPLATE.replace(/%NAME_JSON%|%NAME_HTML%|%SLUG%|\/\*MODEL\*\/null/g, (m) => fill[m]);
+  }
+  function make(wait = 350) { clearTimeout(timer); $('get').disabled = true; timer = setTimeout(async () => {
+    const id = ++run, says = $('says'); $('busy').hidden = false; says.className = 'dim'; says.textContent = 'Building...'; await new Promise((r) => setTimeout(r, 30));
+    try { const r = await Convert.build(G, A, S); if (id !== run) return; made = widget(r.data); show(made); const mb = made.length / 1048576; says.className = ''; says.textContent = `${mb < 1 ? Math.round(mb * 1024) + ' KB' : mb.toFixed(1) + ' MB'}, ${num(r.tris)} triangles.${r.notes.length ? ' ' + r.notes.join(' ') : ''}${mb > 3 ? ' That is a big widget. If the game refuses it, choose smaller pictures or fewer triangles.' : ''}`; $('get').disabled = false; }
+    catch (e) { if (id !== run) return; made = null; says.className = 'bad'; says.textContent = e instanceof Convert.Problem ? e.message : `That did not work (${e.message}).`; if (!(e instanceof Convert.Problem)) console.error(e); $('busy').hidden = true; }
+  }, wait); }
+  function show(html) {
+    const man = html.match(/id="nfsu2-widget">([\s\S]*?)<\/script>/)[1], page = html.replace('<body>', () => `<body><script>${STAGE.replace('/*MANIFEST*/null', () => man.replace(/</g, '\\u003c'))}<\/script>`), f = document.createElement('iframe'); f.title = 'Your avatar in a test car'; f.setAttribute('sandbox', 'allow-scripts'); if (url) URL.revokeObjectURL(url); f.srcdoc = page; $('frame').querySelector('iframe')?.remove(); $('empty').hidden = true; $('frame').prepend(f); $('tools').hidden = $('tip').hidden = false;
+  }
+  window.addEventListener('message', (e) => { if (e.source !== $('frame').querySelector('iframe')?.contentWindow) return; if (e.data?.stage === 'ready') $('busy').hidden = true; if (e.data?.stage === 'error') { $('busy').hidden = true; $('says').className = 'bad'; $('says').textContent = 'The preview stopped: ' + e.data.text; } });
+  $('tools').addEventListener('click', (e) => { const m = e.target.dataset.m; if (m) $('frame').querySelector('iframe')?.contentWindow.postMessage(JSON.parse(m), '*'); });
+  $('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; }); for (const n of ['dragover', 'drop']) window.addEventListener(n, (e) => { e.preventDefault(); $('drop').classList.toggle('over', n === 'dragover'); if (n === 'drop') open(e.dataTransfer.files); }); window.addEventListener('dragleave', () => $('drop').classList.remove('over'));
+  $('rest').addEventListener('change', async (e) => { const t = e.target, d = t.dataset; if (d.bone) { S.map[d.bone] = t.value === '' ? undefined : +t.value; if (d.bone === 'Tail01') for (let i = 2; i < 10; i++) delete S.map['Tail0' + i]; if (/^Ear01/.test(d.bone)) delete S.map[d.bone.replace('01', '02')]; bones(); } else if (d.part) { t.checked ? S.hide.delete(+d.part) : S.hide.add(+d.part); trisSays(); } else if (d.pic) { const k = +d.pic; Convert.setPicture(G, A, k, t.value === '' ? null : pics[+t.value]); S.solid = await Convert.solids(G, A); parts(); } else if (d.solid) { t.value ? S.solid.add(+d.solid) : S.solid.delete(+d.solid); } else if (d.face) S.faces[d.face] = t.value; else if (t.id === 'tex') S.tex = +t.value; else if (t.id === 'tris') S.tris = +t.value; else if (t.id === 'name') { S.name = clean(t.value); t.value = S.name; } else return; make(); });
+  $('tris').addEventListener('input', (e) => { S.tris = +e.target.value; trisSays(); });
+  $('get').addEventListener('click', () => { if (!made) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([made], { type: 'text/html' })); a.download = slug(S.name) + '-in-the-car.html'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); });
+  if (!window.DecompressionStream || !window.CompressionStream) { $('fileSays').className = 'bad'; $('fileSays').textContent = 'This browser is too old for this page. Please use a current Chrome, Edge or Firefox.'; }
+})();
+</script>
+</body>
+</html>
