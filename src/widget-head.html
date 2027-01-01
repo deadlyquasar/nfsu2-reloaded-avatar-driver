@@ -8,7 +8,7 @@
   "manifestVersion": 1,
   "id": "avatar-driver.%SLUG%",
   "name": "%NAME_JSON% in the Car",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "author": "DangerDook & Claude",
   "description": "%NAME_JSON% drives your car, or poses in and around it. Windows and masks decide what shows. Alt+J sets it up. Only you see it.",
   "games": ["ug2"],
@@ -53,6 +53,7 @@
   .grab.plus { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: rgba(14,15,18,.85); border: 1.5px solid #6cff8a; color: #6cff8a; font: bold 15px/14px system-ui, sans-serif; text-align: center; user-select: none; }
   .grab.plus:hover { background: #6cff8a; color: #10181b; }
   .grab.mid { width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 3px solid #fff; border-radius: 6px; cursor: move; }
+  .grab.sun { width: 24px; height: 24px; margin: -12px 0 0 -12px; background: #ffd24a; border-color: #fff; box-shadow: 0 0 12px 4px rgba(255,210,74,.7); }
   .grab.drag { cursor: grabbing; }
   #panel { position: fixed; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid #434956; background: rgba(14,15,18,.95); color: #e9ebf0; font: 12px/1.35 system-ui, sans-serif; pointer-events: auto; }
   #pbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; background: #23262e; cursor: move; touch-action: none; user-select: none; }
@@ -99,7 +100,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
-<svg id="lines" hidden><path id="lCar" class="car"></path><path id="lRest" class="rest"></path><path id="lBlock" class="block"></path><path id="lNow"></path><path id="lLid" class="lid"></path><path id="lTrace" class="trace"></path><path id="lSight" class="sight"></path><g id="lMarks"></g></svg>
+<svg id="lines" hidden><path id="lCar" class="car"></path><path id="lRest" class="rest"></path><path id="lBlock" class="block"></path><path id="lSun"></path><path id="lNow"></path><path id="lLid" class="lid"></path><path id="lTrace" class="trace"></path><path id="lSight" class="sight"></path><g id="lMarks"></g></svg>
 <div id="area" hidden></div>
 <div id="grabs"></div>
 <div id="panel" data-widget-interactive hidden><div id="pbar"><b>%NAME_HTML% in the car</b><button type="button" data-do="psmall" title="Fold up">&#8211;</button><button type="button" data-do="done" title="Done">&#10005;</button></div><div id="ptabs"></div><div id="psub"></div><div id="pbody"></div><div id="pfoot"></div><div class="psize"></div></div>
