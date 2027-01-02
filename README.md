@@ -6,6 +6,8 @@ Everything runs in your browser. The avatar is never uploaded.
 
 The widget has poses for driving, standing and sitting on the trunk, dots to move the head, hands and feet, masks for windows and bodywork, lighting with shadows, nodding to the music, and an animation made from poses you capture (Poses > Animation).
 
+On a phone or tablet, a small round button on the left opens the menu while you are parked. While the avatar shows, the game passes on single taps only, so everything in the menu works with taps. Hide the avatar for a moment to drag things.
+
 ## Use it
 
 1. Open the page (or download `index.html` and double-click it).
