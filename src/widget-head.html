@@ -8,9 +8,9 @@
   "manifestVersion": 1,
   "id": "avatar-driver.%SLUG%",
   "name": "%NAME_JSON% in the Car",
-  "version": "0.7.0",
+  "version": "0.14.0",
   "author": "DangerDook & Claude",
-  "description": "%NAME_JSON% drives your car, or poses in and around it. Windows and masks decide what shows. Alt+J sets it up. Only you see it.",
+  "description": "%NAME_JSON% drives your car, or poses in and around it. Windows and masks decide what shows. Alt+J or the button on a touch screen sets it up. Only you see it.",
   "games": ["ug2"],
   "layer": "overlay",
   "showWhenHudHidden": true,
@@ -19,10 +19,16 @@
   "capabilities": ["storage", "interactive", "car-looks", "clipboard"],
   "hotkeys": [
     { "id": "place", "label": "%NAME_JSON%: panel", "default": "Alt+J" },
-    { "id": "toggle", "label": "%NAME_JSON%: show or hide", "default": "Alt+Shift+J" }
+    { "id": "toggle", "label": "%NAME_JSON%: show or hide", "default": "Alt+Shift+J" },
+    { "id": "anim", "label": "%NAME_JSON%: play or stop the animation", "default": "Alt+Shift+P" }
   ],
   "settings": [
-    { "key": "placeNow", "label": "%NAME_JSON% on this car", "type": "button", "buttonLabel": "Open panel", "help": "Or press Alt+J in the game. Pose, windows and masks are kept for each car." },
+    { "key": "placeNow", "label": "%NAME_JSON% on this car", "type": "button", "buttonLabel": "Open panel", "help": "Or press Alt+J in the game, or tap %NAME_JSON% menu on a touch screen. Pose, windows and masks are kept for each car." },
+    { "key": "buttons", "label": "%NAME_JSON% buttons on the screen", "type": "select", "default": "touch", "options": [
+      { "value": "touch", "label": "On touch screens" },
+      { "value": "always", "label": "Always" },
+      { "value": "never", "label": "Never" }
+    ], "help": "Shown while you are parked in free roam. Drag them where you like." },
     { "key": "bright", "label": "Brightness", "group": "Look", "type": "number", "min": 20, "max": 250, "step": 5, "default": 100, "unit": "%" },
     { "key": "u2fx", "label": "Follow u2fx's paint light", "group": "Look", "type": "number", "min": 0, "max": 100, "step": 5, "default": 100, "unit": "%", "help": "Needs the u2fx script, v0.80 or newer. Without it nothing changes." },
     { "key": "react", "label": "Move to", "group": "Movement", "type": "select", "default": "music", "options": [
@@ -96,6 +102,21 @@
   #panel input[type=text] { width: 100%; font: inherit; color: #e9ebf0; background: #2b2f38; border: 1px solid #434956; border-radius: 6px; padding: 4px 6px; }
   #panel input[type=color] { float: right; width: 44px; height: 22px; padding: 0; border: 1px solid #434956; border-radius: 4px; background: none; }
   #panel input[type=range] { width: 100%; margin: 1px 0 0; display: block; }
+  #quick { position: fixed; display: flex; border-radius: 10px; overflow: hidden; border: 1px solid #434956; background: rgba(14,15,18,.82); font: 600 13px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #quick button { font: inherit; color: #e9ebf0; background: none; border: 0; border-left: 1px solid #434956; min-height: 44px; padding: 0 13px; white-space: nowrap; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #quick button:active { background: #ffd24a; color: #17181b; }
+  #quick i { display: flex; align-items: center; padding: 0 10px; color: #8b93a3; font-style: normal; font-size: 17px; cursor: move; }
+  /* Fingers: bigger things to tap, and rows of buttons that slide sideways instead of taking up the small window */
+  .finger #panel button { min-height: 34px; padding: 6px 11px; } .finger #panel #pbar button { min-width: 40px; }
+  .finger #ptabs, .finger #psub, .finger #pfoot { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 8px; } .finger #pfoot { padding: 4px 30px; }
+  .finger #panel #ptabs button, .finger #panel #psub button, .finger #panel #pfoot button { flex: 0 0 auto; white-space: nowrap; }
+  .finger #pbody { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .finger #panel .nud button, .finger #panel .steps button { min-width: 36px; } .finger #panel input[type=range] { height: 30px; }
+  .finger #panel input[type=text], .finger #panel textarea, .finger #panel select { font-size: 16px; }   /* iPhones zoom the page in on anything smaller */
+  .tight #panel #pbar { padding: 1px 4px 1px 10px; } .tight #ptabs, .tight #psub { padding: 2px 6px; } .tight #pfoot { padding: 2px 30px; } .tight #panel button { min-height: 32px; padding: 4px 10px; }
+  #quick button { display: flex; align-items: center; } #quick span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  .finger #panel input[type=color] { width: 46px; height: 32px; } .finger .psize { width: 28px; height: 28px; } .finger #panel .rowlist button { min-height: 36px; }
+  .finger .grab { width: 36px; height: 36px; margin: -18px 0 0 -18px; } .finger .grab.soft { width: 30px; height: 30px; margin: -15px 0 0 -15px; } .finger .grab.plus { width: 30px; height: 30px; margin: -15px 0 0 -15px; font-size: 22px; line-height: 26px; }
 </style>
 </head>
 <body>
@@ -103,4 +124,5 @@
 <svg id="lines" hidden><path id="lCar" class="car"></path><path id="lRest" class="rest"></path><path id="lBlock" class="block"></path><path id="lSun"></path><path id="lNow"></path><path id="lLid" class="lid"></path><path id="lTrace" class="trace"></path><path id="lSight" class="sight"></path><g id="lMarks"></g></svg>
 <div id="area" hidden></div>
 <div id="grabs"></div>
+<div id="quick" hidden><i title="Drag">&#8942;</i><button type="button" data-q="menu"><span>%NAME_HTML%</span>&nbsp;menu</button><button type="button" data-q="show">Hide</button></div>
 <div id="panel" data-widget-interactive hidden><div id="pbar"><b>%NAME_HTML% in the car</b><button type="button" data-do="psmall" title="Fold up">&#8211;</button><button type="button" data-do="done" title="Done">&#10005;</button></div><div id="ptabs"></div><div id="psub"></div><div id="pbody"></div><div id="pfoot"></div><div class="psize"></div></div>

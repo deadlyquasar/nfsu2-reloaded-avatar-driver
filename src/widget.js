@@ -82,6 +82,10 @@
 
   const GLASS = { clear: { name: 'Clear', dark: 10, tint: 10, color: '#3a4a50', haze: 0, shade: 25, see: 95 }, light: { name: 'Light tint', dark: 35, tint: 35, color: '#2c3c44', haze: 8, shade: 40, see: 90 }, dark: { name: 'Dark tint', dark: 60, tint: 45, color: '#1c262c', haze: 14, shade: 50, see: 85 }, limo: { name: 'Limo', dark: 80, tint: 55, color: '#101418', haze: 20, shade: 55, see: 75 } };
   const GROWS = { dark: 'Darken', tint: 'Tint strength', haze: 'Haze on the glass', shade: 'Darker lower down', see: `How solid ${N$} is` }, cleanGlass = (g) => { const o = {}; for (const k in GROWS) o[k] = Number.isFinite(g?.[k]) ? clamp(g[k], 0, 100) : GLASS.light[k]; o.color = /^#[0-9a-f]{6}$/i.test(g?.color) ? g.color : GLASS.light.color; return o; };
+  const WEAR = Array.isArray(DOOK.wear) ? DOOK.wear : [], OUTFITS = { 1: 'Sweater and camera', 2: 'Denim vest and beanie' }, SAME = [['sweater', 'vest'], ['sweater', 'shirt'], ['pants', 'jeans'], ['boots', 'shoes']];
+  const cleanWear = (o) => { const w = Object.fromEntries(WEAR.map(([k, , , , n]) => [k, typeof o?.[k] === 'boolean' ? o[k] : n !== 2])); for (const [a, b] of SAME) if (w[a] && w[b]) w[b] = false; return w; };
+  const dress = (k) => { const w = set.wear; w[k] = !w[k]; if (w[k]) for (const q of SAME) if (q.includes(k)) w[q.find((x) => x !== k)] = false; }, outfit = (n) => { for (const q of WEAR) set.wear[q[0]] = (q[4] || 1) === n; }, inOutfit = (n) => WEAR.every((q) => set.wear[q[0]] === ((q[4] || 1) === n));
+  let wear0 = null; try { wear0 = JSON.parse(W.getKV('wear') || 'null'); } catch { /* everything on */ }
   let light0 = null; try { light0 = JSON.parse(W.getKV('light') || 'null'); } catch { /* as the scene */ }
   let glass0 = null; try { glass0 = JSON.parse(W.getKV('glass') || 'null'); } catch { /* the usual */ }
   const rgb = (h) => { const n = parseInt(h.slice(1), 16) || 0; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
@@ -93,17 +97,21 @@
     const f = LIGHT0(), n = (v, a, b, d) => (Number.isFinite(v) ? clamp(v, a, b) : d); if (!l || typeof l !== 'object') return f; if (Object.hasOwn(LIGHTS, l.setup)) f.setup = l.setup; f.around = n(l.around, -180, 180, f.around); f.height = n(l.height, 5, 90, f.height); for (const k of ['power', 'fill']) f[k] = n(l[k], 0, 2, f[k]); for (const k of ['self', 'soft']) f[k] = n(l[k], 0, 1, f[k]);
     if (/^#[0-9a-f]{6}$/i.test(l.color)) f.color = l.color; f.through = l.through !== false; const c = l.cast || {}; f.cast.on = c.on !== false; for (const k of ['dark', 'soft']) f.cast[k] = n(c[k], 0, 1, f.cast[k]); for (const k of 'xyz') f.cast[k] = n(c[k], -3, 3, 0); return f;
   }
-  const LIFE0 = { steer: 100, lean: 100, bob: 100, tail: 100, mouth: 0, head: 100, camera: 0 }, LIFE = { steer: 'Turns the wheel', head: 'Looks into the turn', lean: 'Leans in corners, braking, speeding up', bob: 'Nods to the beat', mouth: 'Sings along', tail: 'Tail and ears swing', camera: 'Looks at the camera' };
-  const fresh = () => ({ ...DRIVE(), on: true, clip: 'panes', panes: PANES0(), lid: { ...LID0 }, lidp: LIDP0(), glass: cleanGlass(glass0), light: cleanLight(light0), life: { ...LIFE0 } });
+  const FRAMES = 16, ANIM0 = () => ({ time: 30, loop: true, frames: [] }); let playing = null, animAt = -1;
+  const CLOTH = DOOK.cloth || [], LIFE0 = { steer: 100, lean: 100, bob: 100, tail: 100, mouth: 0, head: 100, camera: 0, cloth: 100 }, LIFE = { steer: 'Turns the wheel', head: 'Looks into the turn', lean: 'Leans in corners, braking, speeding up', bob: 'Nods to the beat', mouth: 'Sings along', tail: 'Tail and ears swing', ...(CLOTH.length ? { cloth: 'Loose clothes swing' } : {}), camera: 'Looks at the camera' };
+  const fresh = () => ({ ...DRIVE(), on: true, clip: 'panes', panes: PANES0(), lid: { ...LID0 }, lidp: LIDP0(), posed: 'drive', spots: {}, anim: ANIM0(), glass: cleanGlass(glass0), light: cleanLight(light0), wear: cleanWear(wear0), life: { ...LIFE0 } });
   const cleanRays = (a) => (Array.isArray(a) ? a : []).filter((q) => [q?.o, q?.d].every((v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite))).slice(-8);
+  // Each pose keeps its own place on this car, with the angle, size, arms and face he had there. The steering wheel belongs to the car
+  const SPOT = ['p', 'turn', 'big', 'face', 'rot', 'limbs', 'clip'], SEAT = ['drive', 'cruise', 'sill'], spot = (o) => structuredClone(Object.fromEntries(SPOT.map((k) => [k, o[k]])));
+  const guessPose = (q) => (q.p[0] < -1.35 ? 'trunk' : Math.abs(q.p[1]) > .95 ? 'stand' : q.limbs.hL.on === 'wheel' && q.limbs.hR.on === 'wheel' ? 'drive' : q.limbs.hL.on === 'wheel' || q.limbs.hR.on === 'wheel' ? 'cruise' : 'sill');   // saved before poses had names
   function cleanSet(o) {
     const f = fresh(); if (!o || !o.limbs) return f; f.on = o.on !== false; f.p = vec(o.p, f.p); f.turn = degs(o.turn, f.turn); f.big = lim(o.big, 'big', f.big); f.clip = o.clip === 'free' ? 'free' : 'panes'; f.face = Object.hasOwn(FACES, o.face) ? o.face : 'calm';
     if (o.wheel) f.wheel = { p: vec(o.wheel.p, f.wheel.p), r: lim(o.wheel.r, 'r', .165), tilt: lim(o.wheel.tilt, 'tilt', 24), on: !!o.wheel.on };
-    if (o.glass) f.glass = cleanGlass(o.glass); f.light = cleanLight(o.light); f.rot = {}; for (const k in JOINTS) if (o.rot?.[k]) f.rot[k] = degs(o.rot[k]);
+    if (o.glass) f.glass = cleanGlass(o.glass); f.light = cleanLight(o.light); f.wear = cleanWear(o.wear || wear0); f.rot = {}; for (const k in JOINTS) if (o.rot?.[k]) f.rot[k] = degs(o.rot[k]);
     for (const k in LIMBS) { const q = o.limbs[k]; if (q) f.limbs[k] = { on: q.on === 'wheel' && k[0] === 'h' ? 'wheel' : 'free', p: vec(q.p, f.limbs[k].p), swing: lim(q.swing, 'deg', 0), rot: degs(q.rot), curl: lim(q.curl, 'curl', 20) }; }
     if (Array.isArray(o.panes)) f.panes = o.panes.filter((q) => Array.isArray(q?.pts) && q.pts.length).slice(0, PANES).map(cleanPane);
     if (o.lid) { for (const k of ['lid', 'hx', 'hz']) f.lid[k] = lim(o.lid[k], k, LID0[k]); f.lid.on = o.lid.on !== false; f.lid.always = !!o.lid.always; } if (Array.isArray(o.lidp?.pts) && o.lidp.pts.length > 2) f.lidp = lidPane(cleanPane({ ...o.lidp, sym: 'across', flat: false, bar: false }).pts, o.lidp.bend !== false);
-    for (const k in LIFE0) f.life[k] = lim(o.life?.[k], 'pc', LIFE0[k]); return f;
+    for (const k in LIFE0) f.life[k] = lim(o.life?.[k], 'pc', LIFE0[k]); f.posed = Object.hasOwn(POSES, o.posed) ? o.posed : guessPose(f); if (o.spots && typeof o.spots === 'object') for (const k in POSES) if (o.spots[k]?.limbs) f.spots[k] = spot(cleanSet({ ...o.spots[k], posed: k, spots: null, anim: null })); f.anim = cleanAnim(o.anim); return f;
   }
   let model = '', set = fresh(), saveAt = 0;
   // Every change can be taken back, one after the other. Moving one slider counts as one change. Kept until you get into another car
@@ -111,21 +119,66 @@
   function changed() {
     const now = performance.now(), s = state(); saveAt = now + 400;
     if (base && s !== base) { if (!(stepKey && stepKey === lastKey && now - lastAt < 1500 && hist.length)) { hist.push(base); if (hist.length > 60) hist.shift(); } lastKey = stepKey; lastAt = now; }
-    base = s; stepKey = ''; for (const b of document.querySelectorAll('[data-do=undo]')) b.disabled = !hist.length;
+    if (playing && JSON.stringify(spot(set)) !== playing.was) play(false); base = s; stepKey = ''; for (const b of document.querySelectorAll('[data-do=undo]')) b.disabled = !hist.length;
   }
-  function undo() { if (!hist.length) return; const [o, t] = JSON.parse(hist.pop()); set = cleanSet(o); cleanTime(t); traceSays = ''; lastKey = ''; posed = ''; tidyPick(); base = state(); saveAt = performance.now() + 400; }
+  function undo() { if (!hist.length) return; const [o, t] = JSON.parse(hist.pop()); set = cleanSet(o); cleanTime(t); traceSays = ''; lastKey = ''; tidyPick(); base = state(); saveAt = performance.now() + 400; }
 
   const save = () => { saveAt = 0; W.setKV('time', JSON.stringify(time)); if (model && W.setKV('car.' + model, JSON.stringify(set)) === false) note = 'Could not save: the widget storage is full.'; };
-  function loadCar(name) { if (saveAt) save(); posed = ''; model = name; let o = null; try { o = JSON.parse(W.getKV('car.' + name) || 'null'); } catch { /* start fresh */ } set = cleanSet(o); pick = 0; dot1 = 0; wasOpen = null; stopTrace(); traceSays = ''; hist = []; base = state(); meshes(); if (editing) { paint(); buildGrabs(); } }
+  function loadCar(name) { if (saveAt) save(); playing = null; animAt = -1; model = name; let o = null; try { o = JSON.parse(W.getKV('car.' + name) || 'null'); } catch { /* start fresh */ } set = cleanSet(o); pick = 0; dot1 = 0; wasOpen = null; stopTrace(); traceSays = ''; hist = []; base = state(); meshes(); if (editing) { paint(); buildGrabs(); } }
 
   // ---- Sound: how loud the bass, mids and treble are against what the song usually does ----
   const bands = [0, 1, 2, 3].map(() => ({ low: null, high: 0, env: 0 })); let music = null, heard = 0, car = null, demo = false;
   function hear(levels, dt) {
+    if (!demo) { const now = performance.now(); TEMPO.hear(levels, clamp((now - heardAt) / 1000, .001, 2)); heardAt = now; }
     bands.forEach((b, i) => {
       const v = Math.max(+levels[i * 2] || 0, +levels[i * 2 + 1] || 0); b.low = b.low === null ? v : b.low + (v - b.low) * (1 - Math.exp(-dt / (v < b.low ? .15 : 2.5))); b.high = v > b.high ? v : b.high + (v - b.high) * (1 - Math.exp(-dt / 4));
       const want = clamp((v - b.low) / Math.max(b.high - b.low, i > 1 ? .02 : .05)); b.env += (want - b.env) * (1 - Math.exp(-dt / (want > b.env ? .03 : .16)));
     });
   }
+  // ---- Tempo: how fast the song goes and where its beats are, so the nod is even instead of jumping at every sound ----
+  const TEMPO = (() => {
+    const H = .02, N = 450, ring = new Float32Array(N); let n = 0, acc = 0, last = null, t = 0, next = 0, held = 0, from = 0;   // 9 s of "how much louder did it just get", 50 a second
+    const s = { bpm: 0, beat: 0, sure: 0, go: 0, loud: 0 }; let T = 0, want = 0, votes = 0;
+    const clear = () => { ring.fill(0); n = 0; acc = 0; last = null; held = 0; T = 0; votes = 0; s.bpm = 0; s.sure = 0; next = 0; };
+    function hear(v, dt) {
+      if (dt > 1.5) { clear(); first = true; } from = 0; let up = 0, sum = 0; for (let i = 0; i < 8; i++) { const x = clamp(+v[i] || 0); sum += x; if (last) up += Math.max(0, x - last[i]) * (i < 2 ? 2 : i < 4 ? 1 : .6); } last = v.slice(0, 8);
+      s.loud += (clamp(sum / 8 * 6) - s.loud) * (1 - Math.exp(-dt / .6)); held += up; acc += dt;
+      const k = Math.floor(acc / H); if (k < 1) return; if (k > 75) { clear(); return; } for (let i = 0; i < Math.min(k, 30); i++) { ring[n++ % N] = held / k; } acc -= k * H; held = 0;
+    }
+    function look() {   // the tempo whose beats line up best over the last seconds; steady ones win over new ones
+      const m = Math.min(n, N); if (m < 175) return; const x = new Float32Array(m); for (let i = 0; i < m; i++) x[i] = Math.sqrt(ring[(n - m + i) % N]);
+      const y = new Float32Array(m); { let a = 0, c = 0; for (let i = 0, lo = 0, hi = 0; i < m; i++) { while (hi < m && hi <= i + 20) { a += x[hi++]; c++; } while (lo < i - 20) { a -= x[lo++]; c--; } y[i] = x[i] - a / c; } }
+      const z = y.map((q, i) => (y[Math.max(0, i - 1)] + 2 * q + y[Math.min(m - 1, i + 1)]) / 4); let e = 0; for (const q of z) e += q * q; if (e < 1e-4) { s.sure *= .8; return; }
+      const ac = (l) => { const a = Math.floor(l), f = l - a; let p = 0, q = 0; for (let i = a + 1; i < m; i++) { p += z[i] * z[i - a]; q += z[i] * z[i - a - 1]; } return (p * (1 - f) + q * f) / e * m / (m - a); };
+      const score = (l) => { let a = 0, w = 0; for (const [k, g] of [[1, 1], [2, .7], [3, .4], [4, .5]]) if (l * k < m * .7) { a += ac(l * k) * g; w += g; } return a / w * Math.exp(-.5 * (Math.log2(60 / (l * H) / 105) / .75) ** 2); };
+      let best = 0, at = 0; for (let b = 62; b <= 185; b *= 1.012) { const q = score(60 / b / H); if (q > best) { best = q; at = b; } } if (!at) { s.sure *= .8; return; }
+      for (let w = .008; w > .0008; w /= 2) for (const c of [at * (1 - w), at * (1 + w)]) { const q = score(60 / c / H); if (q > best) { best = q; at = c; } }
+      s.sure += (clamp((best - .2) * 6) - s.sure) * .4; if (best < .1) return;
+      const now = T ? 60 / T : 0, old = now ? score(T / H) : 0;
+      if (!T) { T = 60 / at; } else if (Math.abs(at / now - 1) < .04) { T += (60 / at - T) * .35; votes = 0; }
+      else if (best > old * 1.12) { votes = Math.abs(at / want - 1) < .04 ? votes + 1 : 1; want = at; if (votes >= 3) { T = 60 / at; votes = 0; } } else votes = 0;
+      s.bpm = 60 / T;
+      // where the beat falls: fold the last seconds onto one beat
+      const B = 24, f = new Float32Array(B), L = T / H; for (let i = Math.max(0, m - 300); i < m; i++) { const p = (((i - m + 1) / L) % 1 + 1) % 1, q = Math.max(0, z[i]) * Math.exp((i - m) / 200); const a = p * B, b = Math.floor(a), g = a - b; f[b % B] += q * (1 - g); f[(b + 1) % B] += q * g; }
+      let top = -1, pk = 0; const g = (i) => { const a = (k) => f[(i + k + B) % B]; return a(0) * 2 + (a(1) + a(-1)) * 1.4 + (a(2) + a(-2)) * .5; }; for (let i = 0; i < B; i++) { const q = g(i); if (q > top) { top = q; pk = i; } }
+      if (!first) {   // stays on the beat it is on, unless another spot is clearly stronger for a while (songs with kicks between the beats)
+        const here = ((acc / T - s.beat - fix) % 1 + 2) % 1 * B; let mine = -1, mk = 0; for (let d = -3; d <= 3; d++) { const i = (Math.round(here) + d + B) % B, q = g(i); if (q > mine) { mine = q; mk = i; } }
+        const away = Math.min((pk - mk + B) % B, (mk - pk + B) % B); if (away > 2 && (top < mine * 1.3 || ++moves < 6)) { if (top < mine * 1.3) moves = 0; top = mine; pk = mk; } else { if (away > 2) first = true; moves = 0; }
+      }
+      const a = g((pk + B - 1) % B), c = g((pk + 1) % B), ph = (pk + (a - c) / (2 * (a - 2 * top + c) || 1)) / B, goal = ((-ph + (acc / (T || 1))) % 1 + 1) % 1;   // share of the beat that has passed by now
+      let off = goal - ((s.beat % 1) + 1) % 1; off -= Math.round(off); fix = first ? off : off * .5; if (first) { if (T && s.go < .05) { s.beat += off; fix = 0; } else fix = off; } first = false;
+    }
+    let fix = 0, first = true, moves = 0;
+    function step(dt, since = 0) {   // every picture: the beat runs on by itself and is only nudged
+      t += dt; from = since; if (from > .6) s.loud *= Math.exp(-dt / .4); if (from > 1.5 && T) { clear(); first = true; }
+      if (t >= next && from < .3) { next = t + .5; look(); } const q = fix * (1 - Math.exp(-dt / .35)); fix -= q; if (T) s.beat += dt / T + q;
+      s.go += ((T && from < .6 ? clamp(.15 + s.sure) * clamp(s.loud * 3) : 0) - s.go) * (1 - Math.exp(-dt / .9));
+    }
+    // 1 = head down on the beat, 0 = up. Fast songs: every second beat
+    const nod = (every) => { const k = every || (s.bpm > 138 ? 2 : 1), p = (s.beat + .07 * s.bpm / 60) / k; return (.5 + .5 * Math.cos(p * 2 * Math.PI)) * s.go; };
+    return { s, hear, step, nod, every: () => (s.bpm > 138 ? 2 : 1) };
+  })();
+  let heardAt = 0, stepAt = 0; const NODS = { auto: 'To the tempo', one: 'Every beat', two: 'Every second beat', hit: 'To every sound' }; let nods = W.getKV('nods'); if (!Object.hasOwn(NODS, nods)) nods = 'auto';
   W.on('audio', (a) => { const now = performance.now(), dt = clamp((now - heard) / 1000, .001, .1), song = cfg.react === 'any' || (music && music.kind !== 'none' && !music.off && !music.ended); if (demo || now - tube.at < 600 || !a?.active || a.muted || !Array.isArray(a.spectrum) || !song) return; heard = now; hear(a.spectrum, dt); });
   W.on('music', (m) => { music = m; });
   // YouTube plays in its own tab. The DookTunes-YoutubeLinker script tells how loud it is; the trunk widget next door keeps the picture and the sound
@@ -153,6 +206,7 @@
 
   // ---- Pose: where every bone is, in car space ----
   const pos = BONES.map(() => [0, 0, 0]), rot = BONES.map(() => Q0), boneData = new Float32Array((BONES.length + 1) * 12);
+  const blend = (a, b, k) => { const s = a.reduce((t, x, i) => t + x * b[i], 0) < 0 ? -1 : 1, q = a.map((x, i) => x * (1 - k) + b[i] * s * k), l = Math.hypot(...q) || 1; return q.map((x) => x / l); };   // from one turn to another
   const held = () => set.limbs.hL.on === 'wheel' || set.limbs.hR.on === 'wheel';
   const wheelAxes = () => { const t = set.wheel.tilt * RAD; return { n: [-Math.cos(t), 0, Math.sin(t)], u: [Math.sin(t), 0, Math.cos(t)], r: [0, -1, 0] }; };
   const onRim = (deg, out = 0) => { const { n, u, r } = wheelAxes(), a = deg * RAD; return add(add(add(set.wheel.p, r, Math.cos(a) * (set.wheel.r + out)), u, Math.sin(a) * (set.wheel.r + out)), n, 0); };
@@ -162,7 +216,7 @@
   }
   function pose(now, dt) {
     const s = set.big, L = set.life, d = drive, alive = !still, f = (k) => (alive ? L[k] / 100 : 0), base = euler(set.turn), t = now / 1000;
-    const beat = bands[0].env * f('bob'), steer = d.steer * f('steer') * +(set.wheel.on || set.limbs.hL.on === 'wheel' || set.limbs.hR.on === 'wheel');
+    const beat = (nods === 'hit' ? bands[0].env : demo ? .5 + .5 * Math.cos(now / (nods === 'two' ? 1000 : 500) * 2 * Math.PI) : TEMPO.nod(nods === 'one' ? 1 : nods === 'two' ? 2 : 0)) * f('bob'), steer = d.steer * f('steer') * +(set.wheel.on || set.limbs.hL.on === 'wheel' || set.limbs.hR.on === 'wheel');
     const roll = spring('roll', -d.ay * 1.5 * f('lean'), dt, 1.6, .5), pitch = spring('pitch', -d.ax * 1.4 * f('lean'), dt, 1.6, .5), nod = spring('nod', beat * 13, dt, 5, .5), breath = alive ? Math.sin(t * 1.7) * .8 : 0;
     const inv = qinv(base), local = (r, p, y) => { const q = qmul(inv, qmul(euler([r, p, y]), base)); return q; };       // leaning is about the car's axes, however he sits
     const extra = { Spine: local(roll * .45, pitch * .45, 0), Chest: qmul(local(roll * .45, pitch * .4, 0), euler([0, nod * .25 + breath, 0])), Neck: euler([0, nod * .5, clamp(d.steer * .12, -18, 18) * f('head')]), Head: qmul(local(-roll * .7, -pitch * .5, 0), euler([0, nod * .5, clamp(d.steer * .16, -24, 24) * f('head')])) };
@@ -176,14 +230,14 @@
         const arm = m[2] === 'Arm' || m[2] === 'Hand', S = m[3] === '.L' ? 1 : -1, id = (arm ? 'h' : 'f') + (S > 0 ? 'L' : 'R'), o = set.limbs[id], N = arm ? ['UpperArm', 'LowerArm', 'Hand'] : ['UpperLeg', 'LowerLeg', 'Foot'], [A, B, C] = N.map((x) => REST(x + m[3]));
         if (m[1] === 'Upper') {
           place(i, Q0); let T = o.p, hold = null, a = sub(B, A), c = sub(C, B);
-          if (o.on === 'wheel') { // the palm lies on the rim from the driver's side, fingers over it. Past a quarter turn the hands stay and the wheel slides
+          const mix = o.mix ?? 1; if (o.on === 'wheel') { // the palm lies on the rim from the driver's side, fingers over it. Past a quarter turn the hands stay and the wheel slides
             const { n: N1, u, r } = wheelAxes(), at = (S > 0 ? 152 : 28) + clamp(steer, -62, 62), out = unit(add(scale(r, Math.cos(at * RAD)), u, Math.sin(at * RAD))), rim = onRim(at), fing = unit(add(add(scale(u, .75), out, .35), N1, -.35));
-            const back = unit(add(add(N1, u, .25), fing, -dot(add(N1, u, .25), fing))); hold = qframe(scale(cross(fing, back), S), scale(fing, S), back); T = add(add(rim, fing, -PALM * s), back, .026 * s);
+            const back = unit(add(add(N1, u, .25), fing, -dot(add(N1, u, .25), fing))); hold = qframe(scale(cross(fing, back), S), scale(fing, S), back); T = add(add(rim, fing, -PALM * s), back, .026 * s); if (mix < 1) T = add(scale(o.p, 1 - mix), T, mix);
           }
           const D = unit(sub(T, pos[i])), out0 = qturn(rot[0], arm ? [-.35, S * .45, -1] : [1, S * .12, .55]), pole = qturn(axis(D, o.swing * RAD * S), out0), k = bend(pos[i], T, len(a) * s, len(c) * s, pole), rest = arm ? [0, 0, -S] : [0, 1, 0];
           const hinge = arm ? scale(k.hinge, 1) : k.hinge; arms[id] = { k, a, c, rest, hinge, hold, o, S, arm }; q = swing(a, rest, sub(k.E, pos[i]), hinge);
         } else if (m[1] === 'Lower') { const g = arms[id]; place(i, Q0); q = swing(g.c, g.rest, sub(g.k.T, pos[i]), g.hinge); }
-        else { const g = arms[id]; q = g.hold ? qmul(g.hold, euler(o.rot)) : qmul(arm ? up : qmul(base, euler([0, -set.turn[1], 0])), euler(o.rot.map((x, j) => (j === 1 ? x : x * S)))); }
+        else { const g = arms[id]; const free = () => qmul(arm ? up : qmul(base, euler([0, -set.turn[1], 0])), euler(o.rot.map((x, j) => (j === 1 ? x : x * S)))), held = g.hold && qmul(g.hold, euler(o.rot)); q = !held ? free() : (o.mix ?? 1) >= 1 ? held : blend(free(), held, o.mix); }
       } else {
         const e = euler(set.rot[n]); q = e; if (extra[n]) q = qmul(extra[n], e);
         if (n === 'Hips') q = base; else {
@@ -208,14 +262,82 @@
     const X = scale(qturn(q, [1, 0, 0]), s), Y = scale(qturn(q, [0, 1, 0]), s), Z = scale(qturn(q, [0, 0, 1]), s), o = i * 12;
     for (let j = 0; j < 3; j++) { boneData[o + j * 4] = X[j]; boneData[o + j * 4 + 1] = Y[j]; boneData[o + j * 4 + 2] = Z[j]; boneData[o + j * 4 + 3] = p[j] - X[j] * at[0] - Y[j] * at[1] - Z[j] * at[2]; }
   }
-  const morphNow = new Float32Array(DOOK.n * 3); let morphKey = '';
+  const MIXED = CLOTH.length > 0 && !DOOK.wear, SKIN = CLOTH.length && !MIXED ? Math.min(...DOOK.wear.map((w) => w[2])) : DOOK.n, morphNow = new Float32Array(DOOK.n * 3); let morphKey = ''; const clothMorph = MIXED ? new Float32Array(DOOK.n * 3) : morphNow;
   function face(now, dt) { // the expression, blinking and singing
     const L = set.life, want = { [set.face]: 1 }; if (!still) { if (now > blinkAt + 170) blinkAt = now + 1800 + Math.random() * 4200; const b = now - blinkAt; if (b > 0 && set.face !== 'blink') want.blink = Math.sin(clamp(b / 170) * Math.PI); want.open = clamp(bands[1].env * L.mouth / 100) * .9; }
     for (const [k] of DOOK.morphs) { const w = want[k] || 0; faceNow[k] = k === 'blink' || k === 'open' ? w : (faceNow[k] ?? w) + (w - (faceNow[k] ?? w)) * (1 - Math.exp(-dt / .12)); }
-    const key = DOOK.morphs.map(([k]) => Math.round(faceNow[k] * 60)).join(); if (key === morphKey || !mesh) return; morphKey = key; morphNow.fill(0);
+    const key = DOOK.morphs.map(([k]) => Math.round(faceNow[k] * 60)).join(); if (key === morphKey || !mesh) return; morphKey = key; morphNow.fill(0, 0, SKIN * 3);
     mesh.morphs.forEach(({ ix, d, s }, j) => { const w = Math.round(faceNow[DOOK.morphs[j][0]] * 60) / 60 * s / 127; if (w) for (let i = 0; i < ix.length; i++) { const o = ix[i] * 3; morphNow[o] += d[i * 3] * w; morphNow[o + 1] += d[i * 3 + 1] * w; morphNow[o + 2] += d[i * 3 + 2] * w; } });
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.morphBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, morphNow);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.morphBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, MIXED ? joined(0, DOOK.n) : morphNow, 0, SKIN * 3);
   }
+
+  // ---- Animation: poses he was put in, one after the other, the same time between each two. Loop also goes from the last back to the first ----
+  let animSaid = 0;
+  const round4 = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === 'number' ? +v.toFixed(4) : v)));
+  function capture() { // a hand on the wheel also keeps where it is, for the way to a pose where it is free
+    const f = spot(set); for (const k of ['hL', 'hR']) if (f.limbs[k].on === 'wheel') f.limbs[k].p = [...bonePos('Hand' + (k === 'hL' ? '.L' : '.R'))]; f.posed = set.posed; return round4(f);
+  }
+  const cleanAnim = (o) => { const f = ANIM0(); if (!o || typeof o !== 'object') return f; if (Number.isFinite(o.time)) f.time = clamp(o.time, 2, 300); f.loop = o.loop !== false; f.frames = (Array.isArray(o.frames) ? o.frames : []).filter((q) => q?.limbs).slice(0, FRAMES).map((q) => { const c = cleanSet({ ...q, spots: null, anim: null }); return round4({ ...spot(c), posed: c.posed }); }); return f; };
+  const gaps = () => Math.max(1, set.anim.frames.length - +!set.anim.loop);
+  function play(on) { playing = on && set.anim.frames.length > 1 ? { t0: performance.now(), was: JSON.stringify(spot(set)) } : null; if (editing) { paint(); buildGrabs(); } }
+  // one number on its way: smooth through every pose, and never further than the poses themselves, so hands don't shoot through the car
+  const way = (a, b, c, d, u, turn) => {
+    const go = (x, y) => (turn ? ((y - x) % 360 + 540) % 360 - 180 : y - x), d0 = a === null ? null : go(a, b), d1 = go(b, c), d2 = d === null ? null : go(c, d), soft = (x, y) => (x === null || y === null || x * y <= 0 ? 0 : 2 * x * y / (x + y)), m0 = soft(d0, d1), m1 = soft(d1, d2), v = u * u, w = v * u;
+    return b + m0 * (w - 2 * v + u) + d1 * (3 * v - 2 * w) + m1 * (w - v);
+  };
+  function midway(now) { // how he is at this moment
+    const { frames: F, time: T, loop } = set.anim, n = F.length; if (n < 2) return null; const t = playing.t = (now - playing.t0) / 1000, parts = gaps(), x = loop ? (t / T % 1) * parts : Math.min(t / T, 1) * parts, i = Math.min(Math.floor(x), parts - 1), u = x - i, f = (j) => (loop ? F[(j + n) % n] : F[j] || null), [A, B, C, D] = [f(i - 1), f(i), f(i + 1), f(i + 2)];
+    playing.says = `Pose ${i + 1} to ${(i + 1) % n + 1}, ${(loop ? t % T : Math.min(t, T)).toFixed(0)} of ${T} s`; if (!loop && t > T) playing.over = true;
+    const one = (get, turn) => way(A && get(A), get(B), get(C), D && get(D), u, turn), three = (get, turn) => [0, 1, 2].map((k) => one((q) => get(q)?.[k] ?? 0, turn)), near = u < .5 ? B : C, r = { p: three((q) => q.p), turn: three((q) => q.turn, true), big: one((q) => q.big), face: near.face, clip: near.clip, rot: {}, limbs: {} };
+    for (const k in JOINTS) if ([A, B, C, D].some((q) => q?.rot[k])) r.rot[k] = three((q) => q.rot[k], true);
+    for (const k in LIMBS) { const g = (q) => q.limbs[k], mix = one((q) => +(g(q).on === 'wheel')); r.limbs[k] = { on: mix > 1e-3 ? 'wheel' : 'free', mix, p: three((q) => g(q).p), swing: one((q) => g(q).swing, true), rot: three((q) => g(q).rot, true), curl: one((q) => g(q).curl) }; }
+    return r;
+  }
+  function acting(now, draw) { // only while he is drawn. What you set up stays as it is
+    const q = playing && midway(now); if (!q) { if (playing) play(false); return draw(); } const was = Object.fromEntries(SPOT.map((k) => [k, set[k]])); Object.assign(set, q); try { draw(); } finally { Object.assign(set, was); }
+    if (editing && tab === 'anim' && now - animSaid > 200) { animSaid = now; const el = $('animsay'); if (el) el.textContent = playing.over ? 'Finished. He stays in the last pose until you press Stop.' : playing.says; }
+  }
+  const paintAnim = () => {
+    const { frames: F, time: T, loop } = set.anim, n = F.length, k = animAt, step = T / gaps(), head = `<h2>Animation</h2>`;
+    if (playing) return secs([`${head}<p id="animsay">${playing.says || ''}</p><div>${but('animplay', 'Stop', true)}${but('animloop', 'Loop', loop)}</div><p>You can close this panel, it keeps playing. Alt+Shift+P also starts and stops it.</p>`]);
+    return secs([`${head}<p>Put ${N$} in a pose with the dots on him, or under Pose and Arms and joints. Capture it, change the pose, and capture again.</p><div>${n < FRAMES ? but('animadd', `+ Capture pose ${n + 1}`) : `<p>${FRAMES} poses is the most.</p>`}</div>
+      ${n ? `<div>${F.map((_, i) => `<button type="button" data-frame="${i}" class="${i === k ? 'on' : ''}">${i + 1}</button>`).join('')}</div><p>${k >= 0 && k < n ? `Pose ${k + 1}:` : `Press a number to put ${N$} in that pose.`}</p>${k >= 0 && k < n ? `<div>${but('animset', 'Replace with how he is now')}${k ? but('animleft', 'Earlier') : ''}${k < n - 1 ? but('animright', 'Later') : ''}${but('animdrop', 'Remove')}</div>` : ''}` : ''}`],
+    [`<h2>Play</h2>${slide('anim/time', 'Whole animation', 2, 180, 1, 's')}<div>${n > 1 ? but('animplay', 'Play') : ''}${but('animloop', 'Loop: back to pose 1', loop)}</div><p>${n > 1 ? `${n} poses, ${step.toFixed(1)} s from each to the next. Alt+Shift+P starts and stops it with the panel closed.` : 'Capture at least two poses to play them.'}</p>`]);
+  };
+  function animDo(a, frame) { // true: it was for the animation
+    const A = set.anim, F = A.frames, k = animAt;
+    if (frame !== undefined) { animAt = +frame; const { posed, ...q } = structuredClone(F[animAt]); set.spots[set.posed] = spot(set); Object.assign(set, q); set.posed = posed; }
+    else if (a === 'animplay') play(!playing); else if (a === 'animloop') A.loop = !A.loop;
+    else if (a === 'animadd') { if (F.length < FRAMES) { F.push(capture()); animAt = F.length - 1; } } else if (a === 'animset') F[k] = capture(); else if (a === 'animdrop') { F.splice(k, 1); animAt = -1; }
+    else if (a === 'animleft' || a === 'animright') { const j = k + (a === 'animleft' ? -1 : 1); [F[k], F[j]] = [F[j], F[k]]; animAt = j; } else return false; return true;
+  }
+
+  // ---- Loose clothes: shapes from a cloth simulation (Blender). How much of each follows from his feet, shins, arms and the pull on his chest ----
+  let clothKey = {}; const clothNow = {};
+  function cloth(dt) {
+    if (!CLOTH.length || !mesh) return; const q = (n) => rot[BI[n]], k = still ? 0 : set.life.cloth / 100, d = drive, asin = (x) => Math.asin(clamp(x, -1, 1)) / RAD;
+    const pull = [-d.ax * .8 * k, -d.ay * .8 * k, -9.8];                                      // where loose cloth wants to hang
+    const swing = (n, to, hz, damp) => { if (!k) springs['c:' + n] = { x: to, v: 0 }; clothNow[n] = k ? to + (spring('c:' + n, to, dt, hz, damp) - to) * Math.min(1, k) : to; };
+    const w = (piece, n, x, a = 0, b = 1.1) => { clothNow[`${piece}:${n}`] = clamp(x, a, b); };
+    for (const [S, s] of [['L', 1], ['R', -1]]) {
+      const shin = q('LowerLeg.' + S), toe = qturn(qinv(shin), qturn(q('Foot.' + S), [1, 0, 0])), g = qturn(qinv(shin), pull);
+      swing('foot' + S, asin(toe[2]), 5, .55); swing('shin' + S, Math.atan2(-g[0], -g[2]) / RAD, 2.4, .2);
+      w('jeans', 'FootUp_' + S, clothNow['foot' + S] / 28); w('jeans', 'FootDown_' + S, -clothNow['foot' + S] / 45); w('jeans', 'ShinOut_' + S, clothNow['shin' + S] / 70); { const h = clothNow['jeans:ShinOut_' + S]; w('jeans', 'ShinOutHalf_' + S, 4 * h * (1 - h)); } w('jeans', 'ShinOutFootDown_' + S, clothNow['jeans:FootDown_' + S] * clothNow['jeans:ShinOut_' + S]);
+      const arm = qturn(qinv(q('Chest')), qturn(q('UpperArm.' + S), [0, s, 0])), down = Math.max(0, asin(-arm[2]) / 64), fwd = Math.max(0, asin(arm[0]) / 62), m = Math.max(1, down + fwd);
+      swing('down' + S, down / m, 3, .35); swing('fwd' + S, fwd / m, 3, .35); w('vest', 'ArmDown_' + S, clothNow['down' + S]); w('vest', 'ArmForward_' + S, clothNow['fwd' + S]);
+    }
+    const g = qturn(qinv(q('Chest')), pull), L = len(g); swing('ahead', asin(g[0] / L) / 30, 1.7, .16); swing('side', asin(g[1] / L) / 30, 1.5, .16); const a = clothNow.ahead, b = clothNow.side;
+    w('vest', 'SwingForward', a); w('vest', 'SwingBack', -a); w('vest', 'SwingLeft', b); w('vest', 'SwingRight', -b);
+    for (const piece of MIXED ? [''] : new Set(CLOTH.map((c) => c[0]))) { // another avatar's clothes are no separate pieces: all at once
+      if (piece && !set.wear[piece]) continue; const of = piece ? mesh.cloth.filter((c) => c.piece === piece) : mesh.cloth, W = of.map((c) => Math.round((clothNow[`${c.piece}:${c.key}`] || 0) * 100) / 100), key = W.join(); if (key === clothKey[piece]) continue; clothKey[piece] = key;
+      const [, , from, to] = piece ? DOOK.wear.find((x) => x[0] === piece) : mesh.span, N = mesh.normNow; clothMorph.fill(0, from * 3, to * 3); for (let i = from * 3; i < to * 3; i++) nacc[i] = mesh.Nn[i];
+      of.forEach(({ ix, d: D, dn, s }, j) => { const w = W[j], m = w * s / 127; if (w) for (let i = 0; i < ix.length; i++) for (let a = 0, o = ix[i] * 3, e = i * 3; a < 3; a++, o++, e++) { clothMorph[o] += D[e] * m; nacc[o] += dn[e] * 2 * w; } });
+      for (let i = from * 3; i < to * 3; i += 3) { const l = 127 / (Math.hypot(nacc[i], nacc[i + 1], nacc[i + 2]) || 1); N[i] = nacc[i] * l; N[i + 1] = nacc[i + 1] * l; N[i + 2] = nacc[i + 2] * l; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.morphBuf); gl.bufferSubData(gl.ARRAY_BUFFER, from * 12, MIXED ? joined(from, to) : morphNow, from * 3, (to - from) * 3); gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normBuf); gl.bufferSubData(gl.ARRAY_BUFFER, from * 3, N, from * 3, (to - from) * 3);
+    }
+  }
+  const both = MIXED ? new Float32Array(DOOK.n * 3) : null; function joined(from, to) { for (let i = from * 3; i < to * 3; i++) both[i] = morphNow[i] + clothMorph[i]; return both; }   // face and clothes in one mesh
+  const nacc = new Float32Array(CLOTH.length ? DOOK.n * 3 : 0);
 
   // ---- WebGL ----
   const LIGHTGL = `
@@ -230,12 +352,12 @@
   const VS = `#version 300 es
   precision highp float; precision highp int; precision highp sampler2D;
   layout(location=0) in vec3 a; layout(location=1) in vec2 t; layout(location=2) in vec3 n; layout(location=3) in uvec4 j; layout(location=4) in vec4 w; layout(location=5) in vec3 m;
-  uniform mat4 uM; uniform vec3 uLo, uSize; uniform sampler2D uBones; out vec3 vP, vN; out vec2 vT; invariant gl_Position;
+  uniform mat4 uM; uniform vec3 uLo, uSize, uEye; uniform float uBack; uniform sampler2D uBones; out vec3 vP, vN; out vec2 vT; invariant gl_Position;
   void main() {
     vec4 p = vec4(uLo + uSize * a + m, 1.); vec4 A = vec4(0.), B = A, C = A;
     for (int i = 0; i < 4; i++) if (w[i] > 0.) { int k = int(j[i]) * 3; A += w[i] * texelFetch(uBones, ivec2(k, 0), 0); B += w[i] * texelFetch(uBones, ivec2(k + 1, 0), 0); C += w[i] * texelFetch(uBones, ivec2(k + 2, 0), 0); }
     vP = vec3(dot(A, p), dot(B, p), dot(C, p)); vN = vec3(dot(A.xyz, n), dot(B.xyz, n), dot(C.xyz, n)); vT = t;
-    gl_Position = uM * vec4(vP, 1.); gl_Position.z = 2. * gl_Position.z - gl_Position.w;    // the game's depth goes 0..1, WebGL's -1..1
+    gl_Position = uM * vec4(vP, 1.); if (uBack > 0.) { vec4 q = uM * vec4(vP - uBack * normalize(uEye - vP), 1.); gl_Position.z = q.z / q.w * gl_Position.w; } gl_Position.z = 2. * gl_Position.z - gl_Position.w;    // the game's depth goes 0..1, WebGL's -1..1
   }`;
   const FS = `#version 300 es
   precision highp float; precision highp int;
@@ -277,12 +399,12 @@
   const buffer = (d, use = gl.STATIC_DRAW, t = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, use); return b; };
   function startGL() {
     gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, depth: true, stencil: true }); if (!gl) { console.error(NAME + ': WebGL 2 is not available'); return; }
-    [prog, loc] = program(VS, FS, ['uM', 'uLo', 'uSize', 'uBones', 'uTex', 'uFlat', 'uCol', 'uCam', 'uGain', 'uAlpha', 'uShine', 'uPass', 'uPanes', 'uPl', 'uPc', 'uSide', 'uAbove', 'uLive', 'uGlass', 'uTint', 'uTop', 'uLit', 'uKeyC', 'uFillC', 'uSelf', 'uBody', 'uBlock', 'uOpen', 'uSM', 'uKeyD', 'uReach']); [pprog, ploc] = program(PVS, PFS, ['uM', 'uFlat2', 'uInk']);
+    [prog, loc] = program(VS, FS, ['uM', 'uBack', 'uEye', 'uLo', 'uSize', 'uBones', 'uTex', 'uFlat', 'uCol', 'uCam', 'uGain', 'uAlpha', 'uShine', 'uPass', 'uPanes', 'uPl', 'uPc', 'uSide', 'uAbove', 'uLive', 'uGlass', 'uTint', 'uTop', 'uLit', 'uKeyC', 'uFillC', 'uSelf', 'uBody', 'uBlock', 'uOpen', 'uSM', 'uKeyD', 'uReach']); [pprog, ploc] = program(PVS, PFS, ['uM', 'uFlat2', 'uInk']);
     const N = DOOK.n; let at = 0; const take = (T, n) => { const x = new T(bin.slice(at, at + n * T.BYTES_PER_ELEMENT)); at += n * T.BYTES_PER_ELEMENT; return x; }, nix = PARTS.reduce((a, g) => a + g.n, 0), Int = WIDE ? Uint32Array : Uint16Array;
-    const P = take(Uint16Array, N * 3), T = take(Uint16Array, N * 2), I = take(Int, nix), morphs = DOOK.morphs.map(([, n, s]) => { const q = { ix: take(Int, n), d: take(Int8Array, n * 3), s }; return q; }), Nn = take(Int8Array, N * 3), J = take(Uint8Array, N * 4), Ww = take(Uint8Array, N * 4);
+    const P = take(Uint16Array, N * 3), T = take(Uint16Array, N * 2), I = take(Int, nix), morphs = DOOK.morphs.map(([, n, s]) => { const q = { ix: take(Int, n), d: take(Int8Array, n * 3), s }; return q; }), Nn = take(Int8Array, N * 3), J = take(Uint8Array, N * 4), Ww = take(Uint8Array, N * 4), cloth = CLOTH.map(([piece, key, n, s]) => ({ piece, key, s, ix: take(Int, n), d: take(Int8Array, n * 3), dn: take(Int8Array, n * 3) }));
     const U = DOOK.uv || [0, 0, 1, 1], uv = new Float32Array(N * 2); for (let i = 0; i < N * 2; i++) { const v = U[i % 2] + T[i] / 16383 * U[2 + i % 2]; uv[i] = i % 2 ? 1 - v : v; }
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao); const f = (i, n, type, norm, d, use) => { const b = buffer(d, use); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, 0, 0); return b; };
-    f(0, 3, gl.UNSIGNED_SHORT, true, P); f(1, 2, gl.FLOAT, false, uv); f(2, 3, gl.BYTE, true, Nn); buffer(J); gl.enableVertexAttribArray(3); gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 0, 0); f(4, 4, gl.UNSIGNED_BYTE, true, Ww); const morphBuf = f(5, 3, gl.FLOAT, false, morphNow, gl.DYNAMIC_DRAW); buffer(I, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); mesh = { vao, morphs, morphBuf, skin: { P, J, Ww } }; morphKey = '';
+    f(0, 3, gl.UNSIGNED_SHORT, true, P); f(1, 2, gl.FLOAT, false, uv); const normBuf = f(2, 3, gl.BYTE, true, Nn, CLOTH.length ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); buffer(J); gl.enableVertexAttribArray(3); gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 0, 0); f(4, 4, gl.UNSIGNED_BYTE, true, Ww); const morphBuf = f(5, 3, gl.FLOAT, false, morphNow, gl.DYNAMIC_DRAW); buffer(I, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); clothKey = {}; mesh = { vao, morphs, morphBuf, cloth, span: cloth.reduce((a, c) => c.ix.reduce((q, i) => (i < q[2] && (q[2] = i), i >= q[3] && (q[3] = i + 1), q), a), [0, 0, N, 0]), normBuf, Nn, normNow: Nn.slice(), skin: { P, J, Ww } }; morphKey = '';
     mesh.tex = texs.map((img) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 4); return t; });
     boneTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, boneTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, boneData.length / 4, 1, 0, gl.RGBA, gl.FLOAT, null); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); gl.activeTexture(gl.TEXTURE0);
     wheelMesh = makeWheel(); paneMeshes = []; startLight(); meshes();
@@ -382,7 +504,7 @@
     const names = ['uM', 'uR', 'uSM', 'uBody', 'uBlock', 'uOpen', 'uKeyD', 'uReach', 'uOff', 'uDark', 'uSoft', 'uRoad'], tex = (fmt, linear) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, MAP, MAP); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], ...(linear ? [] : [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]])]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
     gl.activeTexture(gl.TEXTURE2); const L = light3 = { body: tex(gl.DEPTH_COMPONENT24), block: tex(gl.DEPTH_COMPONENT24), open: tex(gl.R8, true) }; const frame = (at, t) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, at, gl.TEXTURE_2D, t, 0); if (at === gl.DEPTH_ATTACHMENT) { gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); } return f; };
     L.fBody = frame(gl.DEPTH_ATTACHMENT, L.body); L.fBlock = frame(gl.DEPTH_ATTACHMENT, L.block); L.fOpen = frame(gl.COLOR_ATTACHMENT0, L.open); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    [L.dprog, L.dloc] = program(VS, '#version 300 es\nprecision highp float; in vec3 vP, vN; in vec2 vT; uniform sampler2D uTex; uniform vec4 uFlat, uCol; void main() { if (uFlat.a == 0. && texture(uTex, vT).a < uCol.a) discard; }', ['uM', 'uLo', 'uSize', 'uBones', 'uTex', 'uFlat', 'uCol']);
+    [L.dprog, L.dloc] = program(VS, '#version 300 es\nprecision highp float; in vec3 vP, vN; in vec2 vT; uniform sampler2D uTex; uniform vec4 uFlat, uCol; void main() { if (uFlat.a == 0. && texture(uTex, vT).a < uCol.a) discard; }', ['uM', 'uBack', 'uEye', 'uLo', 'uSize', 'uBones', 'uTex', 'uFlat', 'uCol']);
     [L.sprog, L.sloc] = program('#version 300 es\nlayout(location=0) in vec3 a; uniform mat4 uM, uR; out highp vec3 vP; void main() { vec4 p = uR * vec4(a, 1.); vP = p.xyz; gl_Position = uM * p; gl_Position.z = 2. * gl_Position.z - gl_Position.w; }', `#version 300 es
   precision highp float; in highp vec3 vP; out vec4 o; uniform vec3 uOff; uniform float uDark, uSoft; uniform bool uRoad;${LIGHTGL}
   bool box(vec3 a, vec3 b) { vec3 t0 = (a - vP) / uKeyD, t1 = (b - vP) / uKeyD, lo = min(t0, t1), hi = max(t0, t1); return max(max(lo.x, lo.y), max(lo.z, 0.)) < min(min(hi.x, hi.y), hi.z); }
@@ -398,7 +520,7 @@
   function lightMaps(M, all, lidR) { // drawn anew every frame: he moves
     const L = light3, K = lightDir(), draw = (m, P = pprog, u = ploc) => { gl.uniformMatrix4fv(u.uM, false, m.q.ride ? mul(lidR, M) : M); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }; for (const i of [2, 3, 4]) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); } gl.activeTexture(gl.TEXTURE0);
     gl.viewport(0, 0, MAP, MAP); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.colorMask(true, true, true, true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, L.fBody); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(L.dprog); gl.uniformMatrix4fv(L.dloc.uM, false, M); gl.uniform1i(L.dloc.uTex, 0); gl.uniform1i(L.dloc.uBones, 1); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, boneTex); gl.activeTexture(gl.TEXTURE0); body(0, 1, 1, L.dprog, L.dloc); gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, L.fBody); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(L.dprog); gl.uniformMatrix4fv(L.dloc.uM, false, M); gl.uniform3fv(L.dloc.uEye, K.map((x) => x * 100)); gl.uniform1i(L.dloc.uTex, 0); gl.uniform1i(L.dloc.uBones, 1); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, boneTex); gl.activeTexture(gl.TEXTURE0); body(0, 1, 1, L.dprog, L.dloc); gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.useProgram(pprog); gl.uniform1i(ploc.uFlat2, 0); gl.uniform4f(ploc.uInk, 1, 1, 1, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, L.fBlock); gl.clear(gl.DEPTH_BUFFER_BIT); if (set.light.through) for (const m of all) if (m.q.kind === 'hide' && !m.q.flat && !m.q.wall) draw(m);
     gl.bindFramebuffer(gl.FRAMEBUFFER, L.fOpen); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); for (const m of all) if (m.q.kind === 'show' && !m.q.flat && dot(m.plane, K) > 0) draw(m);     // only windows on the side the light is on
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindVertexArray(null); for (const [i, t] of [[2, L.body], [3, L.block], [4, L.open]]) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); } gl.activeTexture(gl.TEXTURE0); gl.enable(gl.DEPTH_TEST); gl.enable(gl.STENCIL_TEST);
@@ -420,7 +542,7 @@
   function clear() { if (blank || !gl) return; gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT); blank = true; }
   function body(pass, gain, alpha, P = prog, U = loc) {
     gl.useProgram(P); gl.uniform1i(U.uPass, pass); gl.uniform1f(U.uGain, gain); gl.uniform1f(U.uAlpha, alpha); gl.uniform3fv(U.uLo, DOOK.lo); gl.uniform3fv(U.uSize, DOOK.size); gl.uniform4f(U.uFlat, 0, 0, 0, 0); gl.bindVertexArray(mesh.vao);
-    let at = 0; const wide = WIDE ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, step = WIDE ? 4 : 2; for (const g of PARTS) { gl.bindTexture(gl.TEXTURE_2D, mesh.tex[g.tex]); gl.uniform4f(U.uCol, ...g.col, g.cut); gl.uniform1f(U.uShine, g.shine || 0); gl.drawElements(gl.TRIANGLES, g.n, wide, at * step); at += g.n; } gl.uniform4f(U.uCol, 1, 1, 1, 0);
+    let at = 0; const wide = WIDE ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, step = WIDE ? 4 : 2, over = Math.max(0, ...PARTS.map((g) => (g.near && (!g.on || set.wear[g.on]) ? g.near : 0))); for (const g of PARTS) { if (g.on && !set.wear[g.on] || g.off && g.off.some((k) => set.wear[k])) { at += g.n; continue; } gl.bindTexture(gl.TEXTURE_2D, mesh.tex[g.tex]); gl.uniform4f(U.uCol, ...g.col, g.cut); gl.uniform1f(U.uShine, g.shine || 0); gl.uniform1f(U.uBack, g.near ? 0 : over * set.big); gl.drawElements(gl.TRIANGLES, g.n, wide, at * step); at += g.n; } gl.uniform1f(U.uBack, 0); gl.uniform4f(U.uCol, 1, 1, 1, 0);
     if (set.wheel.on && (set.clip === 'panes' || held())) { gl.uniform3f(U.uLo, 0, 0, 0); gl.uniform3f(U.uSize, 1, 1, 1); gl.uniform4f(U.uFlat, .09, .09, .1, 1); gl.uniform1f(U.uShine, .25); gl.bindVertexArray(wheelMesh.vao); gl.vertexAttribI4ui(3, BONES.length, 0, 0, 0); gl.vertexAttrib4f(4, 1, 0, 0, 0); gl.vertexAttrib3f(5, 0, 0, 0); gl.drawElements(gl.TRIANGLES, wheelMesh.n, gl.UNSIGNED_SHORT, 0); }
   }
   function draw() {
@@ -428,7 +550,7 @@
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, boneTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, boneData.length / 4, 1, gl.RGBA, gl.FLOAT, boneData); gl.activeTexture(gl.TEXTURE0); const lidR = lidMatrix(), all = paneMeshes.filter((m) => active(m.q)), LM = litNow() && lightMatrix(); if (LM) lightMaps(LM, all, lidR);
     const r = viewRect; gl.viewport(r[0] * cw, (1 - r[1] - r[3]) * ch, r[2] * cw, r[3] * ch); gl.enable(gl.DEPTH_TEST); gl.enable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); if (LM) castShadows(LM, all, lidR);
     useLamp(LM);
-    gl.useProgram(prog); gl.uniformMatrix4fv(loc.uM, false, now3.m); gl.uniform3fv(loc.uCam, now3.o); gl.uniform1i(loc.uTex, 0); gl.uniform1i(loc.uBones, 1); const gain = sceneGain() * useLight(), ghost = editing && !preview;
+    gl.useProgram(prog); gl.uniformMatrix4fv(loc.uM, false, now3.m); gl.uniform3fv(loc.uCam, now3.o); gl.uniform3fv(loc.uEye, now3.o); gl.uniform1i(loc.uTex, 0); gl.uniform1i(loc.uBones, 1); const gain = sceneGain() * useLight(), ghost = editing && !preview;
     const wins = all.filter((m) => m.q.kind === 'show' && !m.q.flat), hides = all.filter((m) => m.q.kind === 'hide'), only = all.filter((m) => m.q.kind === 'show' && m.q.flat), through = set.clip === 'panes';
     const near = through ? wins.filter((m) => dot(m.plane, now3.o) > m.plane[3] + .01).slice(0, 24) : []; gl.uniform1i(loc.uPanes, near.length); if (near.length) { gl.uniform4fv(loc.uPl, near.flatMap((m) => m.plane)); gl.uniform4fv(loc.uPc, near.flatMap((m) => [...m.c, m.reach])); }
     // 1. How far away he is
@@ -590,7 +712,7 @@
       el.addEventListener('pointerdown', (e) => { if (e.button || !now3) return; const c = g.screen(); if (!c) return; grip = { g, dx: c[0] - e.clientX, dy: c[1] - e.clientY, start: g.at?.(), moved: false, side: g.q ? sideOf(g.q) : 1 }; g.down?.(); el.classList.add('drag'); try { el.setPointerCapture(e.pointerId); } catch { /* already up */ } });
       el.addEventListener('pointermove', (e) => { if (grip?.g !== g || !now3) return; if (!grip.moved && Math.hypot(e.clientX + grip.dx - g.x, e.clientY + grip.dy - g.y) < 2) return; grip.moved = true; g.move(e.clientX + grip.dx, e.clientY + grip.dy); });
       const drop = () => { if (grip?.g !== g) return; const m = grip.moved; grip = null; el.classList.remove('drag'); g.up?.(m); changed(); paint(); buildGrabs(); }; for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, drop); return el; };
-    if (['place', 'poses', 'limbs'].includes(tab)) for (const h of HANDLES()) make(h.soft ? 'soft' : '', { name: h.name, at: h.at, screen: () => toScreen(h.at()), down: () => { h.pick?.(); paint(); }, move: (x, y) => { const p = hit(rayAt(x, y), grip.start, now3.ray(0, 0).d); if (p) h.to(p); } });
+    if (['place', 'poses', 'anim', 'limbs'].includes(tab) && !playing) for (const h of HANDLES()) make(h.soft ? 'soft' : '', { name: h.name, at: h.at, screen: () => toScreen(h.at()), down: () => { h.pick?.(); paint(); }, move: (x, y) => { const p = hit(rayAt(x, y), grip.start, now3.ray(0, 0).d); if (p) h.to(p); } });
     if (tab === 'light' && isLit()) {
       const seenAt = (r) => { const s = toScreen(add(lightMid(), lightDir(), r)); return s && s[0] > 20 && s[1] > 20 && s[0] < size()[0] - 20 && s[1] < size()[1] - 20; }, R = () => { sunR = grip?.R ?? ([.95, .75, .55, .4, .28].find((k) => seenAt(k * set.big)) ?? .95) * set.big; return sunR; };   // close by, the light comes nearer so that it stays in the picture
       if (!isReal()) make('sun', { name: 'The light', screen: () => toScreen(add(lightMid(), lightDir(), R())), down: () => { grip.R = sunR; grip.near = dot(lightDir(), sub(now3.o, lightMid())) >= 0; }, move: (x, y) => { // on a ball around him, on the side of it where the light was
@@ -645,12 +767,14 @@
   }
 
   // ---- Panel: rows of buttons at the top that stay, a page with parts, and Undo at the bottom. Laid out as in Trunk Speakers ----
-  const GROUPS = { mask: ['Masking&amp;Placement', { place: `Place ${N$}`, windows: 'Windows', masks: 'Custom Mask', lid: 'Lid', camera: 'Camera zoom' }], poses: ['Poses', { poses: '' }], custom: ['Custom', { limbs: 'Arms and joints', light: 'Lighting', glass: 'Glass', life: 'Movement' }], save: ['Save', { save: '' }] };
+  const GROUPS = { mask: ['Masking&amp;Placement', { place: `Place ${N$}`, windows: 'Windows', masks: 'Custom Mask', lid: 'Lid', camera: 'Camera zoom' }], poses: ['Poses', { poses: 'Pose', limbs: 'Arms and joints', anim: 'Animation' }], custom: ['Custom', { ...(WEAR.length ? { wear: 'Clothes' } : {}), light: 'Lighting', glass: 'Glass', life: 'Movement' }], save: ['Save', { save: '' }] };
   const groupOf = (t) => Object.keys(GROUPS).find((g) => t in GROUPS[g][1]), lastIn = {};
   const panel = $('panel'), pbody = $('pbody'), box = { x: null, y: 70, w: 480, h: 460, small: false, tab: 'place' }; try { const q = JSON.parse(W.getKV('window') || 'null'); if (q) { for (const k of ['x', 'y', 'w', 'h']) if (Number.isFinite(q[k])) box[k] = q[k]; box.small = !!q.small; if (groupOf(q.tab)) box.tab = tab = q.tab; } } catch { /* the first place */ }
   let hold = null, holdAt = 0, dd = '', nudge = .005; const keepBox = () => W.setKV('window', JSON.stringify(box));
+  const touchy = () => car?.input?.device === 'touch' || !!window.matchMedia?.('(pointer: coarse)').matches, phone = () => touchy() && Math.min(...size()) < 560;
   function place() { // clickable things may cover about a third of the screen
-    const [w, h] = size(); box.w = clamp(box.w, 240, Math.max(240, w - 8)); box.h = clamp(box.h, 220, Math.max(220, Math.min(h - 8, w * h * .3 / box.w))); const x = clamp(box.x ?? w - box.w - 16, 0, Math.max(0, w - box.w)), y = clamp(box.y, 0, Math.max(0, h - (box.small ? 34 : box.h)));
+    const [w, h] = size(), root = document.documentElement.classList; root.toggle('finger', touchy()); if (phone()) { if (box.x === null) Object.assign(box, { w: 330, h: 400, y: 6 }); box.w = Math.min(box.w, 380); if (w * h < 300000) box.w = Math.min(box.w, w * h * .3 / 258); } root.toggle('tight', phone() && w * h < 300000);
+    box.w = clamp(box.w, 240, Math.max(240, w - 8)); box.h = clamp(box.h, 220, Math.max(220, Math.min(h - 8, w * h * .3 / box.w))); const x = clamp(box.x ?? w - box.w - 16, 0, Math.max(0, w - box.w)), y = clamp(box.y, 0, Math.max(0, h - (box.small ? 34 : box.h)));
     if (tr) { Object.assign(panel.style, { left: clamp(box.x ?? w - 316, 0, Math.max(0, w - 300)) + 'px', top: clamp(box.y, 0, Math.max(0, h - 180)) + 'px', width: '300px', height: 'auto' }); panel.classList.remove('small'); return [x, y]; }
     Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: box.w + 'px', height: box.small ? 'auto' : box.h + 'px' }); panel.classList.toggle('small', box.small); return [x, y];
   }
@@ -663,7 +787,7 @@
   const secs = (...a) => a.filter(Boolean).map((x) => (Array.isArray(x) ? `<section class="sec one">${x[0]}</section>` : `<section class="sec">${x}</section>`)).join('<hr>');   // parts of a page, with a line between them; [x] = not in columns
   const undoer = () => `<button type="button" data-do="undo" ${hist.length ? '' : 'disabled'}>Undo</button>`, drop = (id, text) => `<button type="button" class="drop${dd === id ? ' open' : ''}" data-dd="${id}">${text}</button>`;
   // A slider for anything in the set: its path, name, range and how to say the number
-  const SAY = { mm, deg, pct, sec, big: (x) => Math.round(x * 100) + '%', wide: (x) => mm(x * 2) }, at = (p) => p.split('/').reduce((o, k) => o?.[k], set) ?? 0, put = (p, v) => { const k = p.split('/'), l = k.pop(); let o = set; for (const q of k) o = o[q] ??= [0, 0, 0]; o[l] = v; };
+  const SAY = { s: (x) => Math.round(x) + ' s', mm, deg, pct, sec, big: (x) => Math.round(x * 100) + '%', wide: (x) => mm(x * 2) }, at = (p) => p.split('/').reduce((o, k) => o?.[k], set) ?? 0, put = (p, v) => { const k = p.split('/'), l = k.pop(); let o = set; for (const q of k) o = o[q] ??= [0, 0, 0]; o[l] = v; };
   const slide = (p, t, a, b, step, say, v = at(p)) => `<label>${t}<b>${SAY[say](v)}</b><input type="range" data-path="${p}" data-say="${say}" min="${a}" max="${b}" step="${step}" value="${v}"></label>`;
   const nud = (p, t, a, b) => `<div class="nud"><button type="button" data-nudge="${p}" data-by="-1" title="One step">\u2212</button>${slide(p, t, a, b, nudge, 'mm', read(p))}<button type="button" data-nudge="${p}" data-by="1" title="One step">+</button></div>`, steps = () => `<div class="steps"><span>Step size, mm</span>${[.001, .002, .005, .01].map((q) => `<button type="button" data-step="${q}" class="${q === nudge ? 'on' : ''}">${q * 1000}</button>`).join('')}</div>`;
   const xyz = (p) => nud(p + '/0', 'Back / forward', -3, 3) + nud(p + '/1', 'Right / left', -2, 2) + nud(p + '/2', 'Down / up', -.1, 2.2);
@@ -677,7 +801,7 @@
   }
   const paintPlace = () => secs(`<div style="break-inside:avoid"><p>Drag the white dots to fit the car: the lowest one moves the whole body. Each dot follows the camera's view, so turn the camera for the other direction.</p>${slide('big', 'Size', .4, 1.6, .005, 'big')}${slide('turn/2', 'Turn', -180, 180, 1, 'deg')}${slide('turn/1', 'Lean back / forward', -90, 90, 1, 'deg')}${slide('turn/0', 'Tip sideways', -90, 90, 1, 'deg')}</div><div style="break-inside:avoid">${xyz('p')}${steps()}<div style="margin-top:6px">${but('flip', 'Other side of the car')}${but('show', set.on ? 'Shown' : 'Hidden', set.on)}</div></div>`,
     `<div style="break-inside:avoid"><h2>Steering wheel</h2>${but('wheel', 'Draw a wheel', set.wheel.on)}${slide('wheel/r', 'Size', .08, .3, .002, 'mm')}${slide('wheel/tilt', 'Tilt', -20, 90, 1, 'deg')}</div><div style="break-inside:avoid">${xyz('wheel/p')}</div>`);
-  const paintPoses = () => secs([`<h2>Pose</h2><p>A pose changes how ${N$} sits. Place, size and wheel stay.</p>${choose('pose', Object.fromEntries(Object.entries(POSES).map(([k, q]) => [k, q.name])), posed)}${posed ? but('there', { trunk: 'Move to the trunk edge', stand: 'Move beside the car' }[posed] || 'Move to the usual seat') : ''}`], [`<h2>Face</h2>${choose('face', FACES, set.face)}`]);
+  const paintPoses = () => secs([`<h2>Pose</h2><p>Every pose remembers where you last had ${N$} on this car, with the angle, size and arms.</p>${choose('pose', Object.fromEntries(Object.entries(POSES).map(([k, q]) => [k, q.name])), set.posed)}${but('there', { trunk: 'Back to the trunk edge', stand: 'Back beside the car' }[set.posed] || 'Back to the usual seat')}`], [`<h2>Face</h2>${choose('face', FACES, set.face)}`]);
   function paintLimbs() {
     const o = set.limbs[limbNow], arm = limbNow[0] === 'h', r = `rot/${joint}`;
     return secs([`<p>White dots: head, hands, feet. Blue dots: elbows, knees and the wheel. Fine turns are here.</p><h2>Arms and legs</h2>${choose('limb', LNAME, limbNow)}${arm ? `<div>${but('onwheel', 'On the wheel', o.on === 'wheel')}${but('offwheel', 'Free', o.on === 'free')}</div>` : ''}<div class="cols">${slide(`limbs/${limbNow}/swing`, arm ? 'Elbow around' : 'Knee around', -180, 180, 1, 'deg')}${arm ? slide(`limbs/${limbNow}/curl`, 'Close the hand', 0, 100, 1, 'pct') : ''}${slide(`limbs/${limbNow}/rot/0`, arm ? 'Twist the wrist' : 'Tip the foot', -180, 180, 1, 'deg')}${slide(`limbs/${limbNow}/rot/1`, arm ? 'Bend the wrist sideways' : 'Toes down / up', -120, 120, 1, 'deg')}${slide(`limbs/${limbNow}/rot/2`, arm ? 'Bend the wrist' : 'Turn the foot', -120, 120, 1, 'deg')}</div>`],
@@ -716,9 +840,12 @@
       `<div style="break-inside:avoid"><h2>Cast shadow</h2>${but('caston', c.on ? 'On' : 'Off', c.on)}${pc('light/cast/dark', 'Darkness')}${pc('light/cast/soft', 'Softness')}<p>Drag the white square to move the shadow.</p>${but('cast0', 'Back under ' + N$)}</div><div style="break-inside:avoid">${nud('light/cast/x', 'Back / forward', -3, 3)}${nud('light/cast/y', 'Right / left', -3, 3)}${nud('light/cast/z', 'Down / up', -3, 3)}${steps()}</div>`,
       [`<h2>Where the shadow falls</h2><p>Drag the points of a surface onto the real one.</p><div>${but('shades', 'The usual ones for this place', true)}${Object.entries(SHADES).filter(([, [n]]) => !set.panes.some((q) => q.kind === 'shade' && q.name === n)).map(([k, [n]]) => `<button type="button" data-shade="${k}">+ ${n}</button>`).join('')}</div>`], ...set.panes.map((q, i) => q.kind === 'shade' && shapePart(q, i)), [lightBut()]);
   }
+  const paintWear = () => secs(`<div style="break-inside:avoid"><h2>Outfit</h2><div>${Object.entries(OUTFITS).map(([n, t]) => `<button type="button" data-outfit="${n}" aria-pressed="${inOutfit(+n)}" class="${inOutfit(+n) ? 'on' : ''}">${t}</button>`).join('')}${but('wearnone', 'Nothing')}</div></div>`, ...Object.keys(OUTFITS).map((n) => `<div style="break-inside:avoid"><h2>${OUTFITS[n]}</h2><div>${WEAR.filter((q) => (q[4] || 1) === +n).map(([k, t]) => `<button type="button" data-wear="${k}" aria-pressed="${set.wear[k]}" class="${set.wear[k] ? 'on' : ''}">${esc(t)}</button>`).join('')}</div></div>`), `<p>Mix pieces as you like. Two that go in the same place swap.</p>${but('wear0', 'Use these clothes for new cars too')}`);
   const paintGlass = () => secs(`<div style="break-inside:avoid"><p>For what is behind the windows. An arm that hangs out keeps its normal light.</p>${set.clip === 'free' ? `<p style="color:#ff9a8c">${N$} shows everywhere now, so there is no glass in front. Choose "Only through the windows" under Windows.</p>` : ''}${choose('glass', Object.fromEntries(Object.entries(GLASS).map(([k, g]) => [k, g.name])), Object.keys(GLASS).find((k) => JSON.stringify(cleanGlass(GLASS[k])) === JSON.stringify(cleanGlass(set.glass))))}<label>Tint colour<input type="color" id="tint" value="${set.glass.color}"></label></div>${Object.entries(GROWS).map(([k, t]) => slide(`glass/${k}`, t, k === 'see' ? 5 : 0, 100, 1, 'pct')).join('')}`,
     `<h2>Extra dark, for single windows</h2>${set.panes.map((q, i) => (q.kind === 'show' && !q.flat && q.on ? slide(`panes/${i}/dark`, esc(q.name), 0, 100, 1, 'pct') : '')).join('')}`, [but('glass0', 'Use this glass for new cars too')]);
-  const paintLife = () => secs(`<p>${N$} moves with your car and the music. Test drive shows it while you are parked.</p>${Object.entries(LIFE).map(([k, t]) => slide(`life/${k}`, t, 0, k === 'camera' ? 100 : 200, 5, 'pct')).join('')}`, [`${but('still', 'Hold still', still)}<p>u2fx: ${!cfg.u2fx ? 'off' : performance.now() - paintLight.at > 6000 ? 'not answering, so the usual light is used' : `lights ${N$} like your paint`}.</p><p>YouTube: ${performance.now() - tube.at < 1500 ? `${N$} hears it` : performance.now() - tube.link < 4000 ? 'linked, nothing playing' : 'not linked. It needs the DookTunes-YoutubeLinker script, version 1.4.0 or newer'}.</p>`]);
+  const tempoSays = () => nods === 'hit' ? 'Follows the bass directly, for all cars.' : TEMPO.s.bpm ? `This song: about ${Math.round(TEMPO.s.bpm)} beats a minute.` : 'Finds the tempo after about 4 seconds of music.';
+  setInterval(() => { const q = $('tempo'); if (q && q.textContent !== tempoSays()) q.textContent = tempoSays(); }, 500);
+  const paintLife = () => secs(`<p>${N$} moves with your car and the music. Test drive shows it while you are parked.</p>${Object.entries(LIFE).map(([k, t]) => slide(`life/${k}`, t, 0, k === 'camera' ? 100 : 200, 5, 'pct')).join('')}`, [`<h2>Nods</h2><div>${Object.entries(NODS).map(([k, t]) => `<button type="button" data-nods="${k}" aria-pressed="${nods === k}" class="${nods === k ? 'on' : ''}">${t}</button>`).join('')}</div><p id="tempo">${tempoSays()}</p>`], [`${but('still', 'Hold still', still)}<p>u2fx: ${!cfg.u2fx ? 'off' : performance.now() - paintLight.at > 6000 ? 'not answering, so the usual light is used' : `lights ${N$} like your paint`}.</p><p>YouTube: ${performance.now() - tube.at < 1500 ? `${N$} hears it` : performance.now() - tube.link < 4000 ? 'linked, nothing playing' : 'not linked. It needs the DookTunes-YoutubeLinker script, version 1.4.0 or newer'}.</p>`]);
   const pasteBox = () => '<label>Paste it here<input type="text" id="text" maxlength="400000" placeholder="{...}"></label>';
   const paintSave = () => secs([`<h2>Copy this car</h2><p>Pose, windows and masks are kept for ${esc(model || 'each car')} by themselves. Copy them to use them on another car.</p>${but('copy', 'Copy as text')}`],
     [`<h2>Use a copied one</h2>${pasteBox()}<div>${but('useall', 'Use all of it')}${but('usepose', 'Only the pose')}${but('useclip', 'Only windows and masks')}</div><div>${but('usetrunk', 'From Trunk Speakers: its lid and masks')}</div>`], [but('reset', 'Start over on this car')]);
@@ -728,11 +855,12 @@
     [`<h2>Same numbers as the trunk widget</h2><p>If the trunk widget fits, press "Copy camera numbers" there (Alt+K, Check tracking), then paste them here with the same camera on.</p><label>Paste here<input type="text" id="text" maxlength="400000" placeholder="{...}"></label><div>${but('zoomuse', 'Use these numbers')}${but('numbers', 'Copy my camera numbers')}</div>`]); };
   function paint() {
     if (!editing) return; for (const id of ['ptabs', 'psub', 'pfoot']) $(id).hidden = !!tr; if (tr) { pbody.innerHTML = paintTrace(); place(); return; }
-    track = tab === 'camera'; tidyPick(); place(); const top = pbody.scrollTop, group = groupOf(tab), subs = Object.entries(GROUPS[group][1]); lastIn[group] = tab;
+    track = tab === 'camera'; tidyPick(); const rows = ['ptabs', 'psub', 'pfoot'].map((id) => [$(id), $(id).scrollLeft]); place(); const top = pbody.scrollTop, group = groupOf(tab), subs = Object.entries(GROUPS[group][1]); lastIn[group] = tab;
     $('ptabs').innerHTML = Object.entries(GROUPS).map(([g, [t]]) => `<button type="button" data-group="${g}" class="${g === group ? 'on' : ''}">${t}</button>`).join('');
     $('psub').hidden = subs.length < 2; $('psub').innerHTML = subs.length < 2 ? '' : subs.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('');
     $('pfoot').innerHTML = `${undoer()}${but('pop', isOpen() ? 'Close trunk' : 'Open trunk')}${but('preview', 'Preview', preview)}${but('demo', 'Test drive', demo)}`;
-    pbody.innerHTML = `${bent() ? '<p style="color:#ff9a8c">Hidden: this Photo Mode lens bends the picture. Use the normal lens.</p>' : ''}${note ? `<p style="color:#ffd24a">${esc(note)}</p>` : ''}${curTab() && tab !== 'light' ? todoList() : ''}<div id="pcols">${{ place: paintPlace, poses: paintPoses, limbs: paintLimbs, windows: paintWindows, masks: paintMasks, lid: paintLid, light: paintLamp, glass: paintGlass, life: paintLife, save: paintSave, camera: paintCamera }[tab]()}</div>`;
+    for (const [el, x] of rows) { el.scrollLeft = x; const q = el.id !== 'pfoot' && el.querySelector('.on'); if (q) el.scrollLeft = clamp(x, q.offsetLeft + q.offsetWidth - el.offsetLeft - el.clientWidth + 8, Math.max(0, q.offsetLeft - el.offsetLeft - 8)); }   // on a phone they slide sideways
+    pbody.innerHTML = `${bent() ? '<p style="color:#ff9a8c">Hidden: this Photo Mode lens bends the picture. Use the normal lens.</p>' : ''}${note ? `<p style="color:#ffd24a">${esc(note)}</p>` : ''}${curTab() && tab !== 'light' ? todoList() : ''}<div id="pcols">${{ place: paintPlace, poses: paintPoses, anim: paintAnim, limbs: paintLimbs, windows: paintWindows, masks: paintMasks, lid: paintLid, wear: paintWear, light: paintLamp, glass: paintGlass, life: paintLife, save: paintSave, camera: paintCamera }[tab]()}</div>`;
     if ($('text')) $('text').value = text; pbody.scrollTop = top;
   }
   panel.addEventListener('input', (e) => {
@@ -742,7 +870,12 @@
     const p = t.dataset.path; if (!p) return; setAny(p, v); say(SAY[t.dataset.say](v)); changed();
   });
   panel.addEventListener('change', () => { try { W.releaseFocus(); } catch { /* not focused */ } });
-  let posed = '';
+  function toPose(k) { // back to where he last was in this pose. The first time: seats share their place, the others start at their usual one
+    if (k === set.posed) return usePose(k); set.spots[set.posed] = spot(set); const was = set.posed, q = set.spots[k];
+    if (q) { Object.assign(set, structuredClone(q)); set.posed = k; return; }
+    if (!SEAT.includes(k)) return usePose(k, true); if (SEAT.includes(was)) return usePose(k);
+    const seat = SEAT.map((n) => set.spots[n]).find(Boolean); if (!seat) return usePose(k, true); Object.assign(set, structuredClone(seat)); usePose(k);
+  }
   function usePose(k, there) { // how he sits, not where: place, size and wheel stay. there: also go where this pose is usually struck
     const o = POSES[k].make(); if (there) set.clip = POSES[k].clip; else if (set.p[1] < -.05 && o.p[1] > .05) mirror(o);          // driving on the right: the other arm goes to the window
     const p = there ? o.p : set.p, f = set.big / o.big; set.p = [...p]; set.turn = o.turn; set.rot = o.rot; set.face = o.face;
@@ -753,7 +886,7 @@
       if (best) set.limbs[S > 0 ? 'hL' : 'hR'].p = box3([x, best[1] + S * .13, best[2] + .06]);
     }
     if (k === 'trunk') sit(there);
-    posed = k;
+    set.posed = k;
   }
   function sit(there) { // measured on this avatar's own body, so any build ends up on the car: seat on the lid, knees over the edge, hands on the thighs
     if (!mesh) return; const B = set.big, L1 = len(sub(REST('LowerLeg.L'), REST('UpperLeg.L'))) * B, L2 = len(sub(REST('Foot.L'), REST('LowerLeg.L'))) * B, wide = Math.abs(REST('UpperLeg.L')[1]) * B, was = still, deck = .905, sides = [['hL', 'fL', '.L', -1], ['hR', 'fR', '.R', 1]];   // facing back, the left is on the car's right
@@ -769,7 +902,7 @@
     pose(performance.now(), .001); still = was;
   }
   function skinned(want) { // where the skin of some bones is now, in car space
-    const { P, J, Ww } = mesh.skin, out = []; for (let i = 0; i < DOOK.n; i++) {
+    const { P, J, Ww } = mesh.skin, out = [], skip = WEAR.filter(([k]) => !set.wear[k] || ['camera', 'bag', 'bands', 'beanie', 'glasses', 'necklace'].includes(k)); for (let i = 0; i < DOOK.n; i++) { if (skip.some((q) => i >= q[2] && i < q[3])) continue;
       let b = 0; for (let j = 1; j < 4; j++) if (Ww[i * 4 + j] > Ww[i * 4 + b]) b = j; if (!want(J[i * 4 + b])) continue; const p = [0, 1, 2].map((k) => DOOK.lo[k] + DOOK.size[k] * P[i * 3 + k] / 65535), q = [0, 0, 0]; let t = 0;
       for (let j = 0; j < 4; j++) { const w = Ww[i * 4 + j], o = J[i * 4 + j] * 12; if (w) { t += w; for (let r = 0; r < 3; r++) q[r] += w * (boneData[o + r * 4] * p[0] + boneData[o + r * 4 + 1] * p[1] + boneData[o + r * 4 + 2] * p[2] + boneData[o + r * 4 + 3]); } } out.push(q.map((x) => x / t)); }
     return out;
@@ -787,7 +920,7 @@
     if (d.group || d.tab) { const to = d.tab || lastIn[d.group] || Object.keys(GROUPS[d.group][1])[0]; if (to !== tab) { tab = box.tab = to; dd = ''; traceSays = ''; dot1 = 0; pbody.scrollTop = 0; keepBox(); } }
     else if (d.dd) dd = dd === d.dd ? '' : d.dd; else if (d.surf) { surf = d.surf; dd = ''; } else if (d.step) nudge = +d.step;
     else if (d.nudge) { const r = b.parentElement.querySelector('input'); setAny(d.nudge, clamp(read(d.nudge) + d.by * nudge, +r.min, +r.max)); stepKey = ['nudge', d.nudge, d.by, tab, pick, dot1].join(); }
-    else if (d.pose) usePose(d.pose); else if (d.glass) set.glass = cleanGlass(GLASS[d.glass]); else if (a === 'glass0') { W.setKV('glass', JSON.stringify(set.glass)); note = 'Cars you have not set up yet will start with this glass.'; } else if (d.face) set.face = d.face; else if (d.limb) limbNow = d.limb; else if (d.joint) joint = d.joint; else if (d.pick) { pick = +d.pick; dot1 = 0; traceSays = ''; }
+    else if (d.frame !== undefined || a?.startsWith('anim')) animDo(a, d.frame); else if (d.pose) toPose(d.pose); else if (d.glass) set.glass = cleanGlass(GLASS[d.glass]); else if (a === 'glass0') { W.setKV('glass', JSON.stringify(set.glass)); note = 'Cars you have not set up yet will start with this glass.'; } else if (d.face) set.face = d.face; else if (d.limb) limbNow = d.limb; else if (d.joint) joint = d.joint; else if (d.pick) { pick = +d.pick; dot1 = 0; traceSays = ''; }
     else if (a === 'psmall') { box.small = !box.small; place(); keepBox(); W.refreshInteractive(); return; } else if (a === 'done') return edit(false);
     else if (a === 'undo') { undo(); meshes(); paint(); buildGrabs(); return; }
     else if (a === 'trPane') return startTrace('pane'); else if (a === 'trLid') return startTrace('lid'); else if (tr && a === 'trAim') { tr.aim = !tr.aim; tr.note = ''; } else if (tr && a === 'trNext') trNext(); else if (tr && a === 'trUndo') trUndo(); else if (tr && a === 'trSkip') { tr.shut.push(null); if (tr.shut.length === tr.hits.length) endLid(); } else if (tr && a === 'trEnd') endLid(); else if (a === 'trStop') stopTrace();
@@ -796,7 +929,7 @@
     else if (a === 'zoom0') { zooms[kindOf()] = { by: 1, near: 0 }; W.setKV('zooms', JSON.stringify(zooms)); } else if (a === 'numbers') { W.copyText(numbers()); b.textContent = 'Copied'; return; }
     else if (d.light) { const p = LIGHTS[d.light], l = set.light; l.setup = d.light; if (p.around !== undefined) { l.around = p.around; l.height = p.height; } l.color = ''; if (isLit() && !set.panes.some((x) => x.kind === 'shade') && set.clip === 'free') usualShades(); } else if (d.shade) addShade(d.shade); else if (a === 'shades') usualShades(); else if (a === 'through') set.light.through = !set.light.through; else if (a === 'lampcol0') set.light.color = ''; else if (a === 'caston') set.light.cast.on = !set.light.cast.on; else if (a === 'cast0') Object.assign(set.light.cast, { x: 0, y: 0, z: 0 });
     else if (a === 'lightcopy') { W.copyText(JSON.stringify({ nfsu2light: 1, light: set.light })); b.textContent = 'Copied'; return; } else if (a === 'lightuse') { let o = null; try { o = JSON.parse(text); } catch { /* not a copy */ } if (o?.light && typeof o.light === 'object') { set.light = cleanLight(o.light); text = ''; note = 'Done.'; } else note = 'That is not a copied light.'; }
-    else if (a === 'light0') { W.setKV('light', JSON.stringify(set.light)); note = 'Cars you have not set up yet will start with this light.'; } else if (a === 'flip') mirror(set); else if (a === 'there') usePose(posed || 'drive', true); else if (a === 'show') set.on = !set.on; else if (a === 'demo') demo = !demo; else if (a === 'preview') preview = !preview; else if (a === 'track') track = !track; else if (a === 'still') still = !still; else if (a === 'pop') setPop(!isOpen());
+    else if (a === 'light0') { W.setKV('light', JSON.stringify(set.light)); note = 'Cars you have not set up yet will start with this light.'; } else if (d.nods) { nods = d.nods; W.setKV('nods', nods); } else if (d.wear) dress(d.wear); else if (d.outfit) outfit(+d.outfit); else if (a === 'wearnone') for (const k in set.wear) set.wear[k] = false; else if (a === 'wear0') { W.setKV('wear', JSON.stringify(set.wear)); note = 'Cars you have not set up yet will start with these clothes.'; } else if (a === 'flip') mirror(set); else if (a === 'there') usePose(set.posed, true); else if (a === 'show') set.on = !set.on; else if (a === 'demo') demo = !demo; else if (a === 'preview') preview = !preview; else if (a === 'track') track = !track; else if (a === 'still') still = !still; else if (a === 'pop') setPop(!isOpen());
     else if (a === 'wheel') set.wheel.on = !set.wheel.on; else if (a === 'onwheel') { set.limbs[limbNow].on = 'wheel'; set.limbs[limbNow].curl = Math.max(set.limbs[limbNow].curl, 55); } else if (a === 'offwheel') { const o = set.limbs[limbNow]; if (o.on === 'wheel') { o.p = [...bonePos('Hand' + side(LIMBS[limbNow][1]))]; o.on = 'free'; o.curl = 25; } }
     else if (a === 'zero') delete set.rot[joint]; else if (a === 'panes' || a === 'free') set.clip = a; else if (a === 'addhide' || a === 'addshow') addKind = a.slice(3); else if (['window', 'area', 'bar'].includes(a)) newShape(a); else if (a === 'wing') wing();
     else if (a === 'trunk') { if (room()) addPane(TRUNK0()); } else if (a === 'panes0') { set.panes = [...PANES0(), ...set.panes.filter((x) => pageOf(x) !== 'windows')].slice(0, PANES); pick = 0; dot1 = 0; }
@@ -808,12 +941,31 @@
     else if (a === 'copy') { W.copyText(JSON.stringify({ dook: 1, car: model, ...set, time, ...Object.fromEntries([['panes', set.panes], ['lidp', [set.lidp]]].map(([k, l]) => [k, l.map((x) => ({ ...x, pts: x.pts.map(({ rays, ...r }) => ({ ...r, p: r.p.map((v) => +v.toFixed(4)) })) }))]).map(([k, l]) => [k, k === 'lidp' ? l[0] : l])) })); b.textContent = 'Copied'; return; }
     else if (['useall', 'usepose', 'useclip', 'usetrunk'].includes(a)) { let o = null; try { o = JSON.parse(text); } catch { /* not a copy */ }
       if (o && !o.dook && Array.isArray(o.shape) && Array.isArray(o.speakers)) { if (useTrunk(o)) text = ''; else note = 'There is no trunk shape in that text.'; } else if (a === 'usetrunk') note = 'That is not a trunk copied from Trunk Speakers.'; else if (!o?.dook) note = 'That is not a copied setup.';
-      else { const c = cleanSet(o), masks = { panes: c.panes, clip: c.clip, glass: c.glass, ...(o.lidp ? { lid: c.lid, lidp: c.lidp } : { lid: set.lid, lidp: set.lidp }) }; set = a === 'useall' ? { ...c, ...masks } : a === 'usepose' ? { ...c, panes: set.panes, clip: set.clip, glass: set.glass, light: set.light, lid: set.lid, lidp: set.lidp } : { ...set, ...masks }; pick = 0; dot1 = 0; text = ''; note = 'Done.'; } }
+      else { const c = cleanSet(o), masks = { panes: c.panes, clip: c.clip, glass: c.glass, ...(o.lidp ? { lid: c.lid, lidp: c.lidp } : { lid: set.lid, lidp: set.lidp }) }; set = a === 'useall' ? { ...c, ...masks } : a === 'usepose' ? { ...c, panes: set.panes, clip: set.clip, glass: set.glass, light: set.light, wear: set.wear, lid: set.lid, lidp: set.lidp } : { ...set, ...masks }; pick = 0; dot1 = 0; text = ''; note = 'Done.'; } }
     else if (a === 'reset') { set = fresh(); pick = 0; dot1 = 0; }
     tidyPick(); meshes(); changed(); paint(); buildGrabs(); if (d.pick || d.shade || ['window', 'area', 'bar', 'wing', 'trunk', 'panecopy'].includes(a)) { const el = $('openPart'); if (el) pbody.scrollTop += el.getBoundingClientRect().top - pbody.getBoundingClientRect().top - 8; }   // what was opened comes into view
   });
   function setPop(on) { forced = on; W.carLooks.set('self', { showoff: on === null ? null : { trunk: on } }); }
-  function edit(on) { editing = on; panel.hidden = !on; $('lines').toggleAttribute('hidden', !on); if (!on) { stopTrace(); traceSays = ''; demo = false; preview = false; track = false; if (forced !== null) setPop(null); save(); W.releaseFocus(); } paint(); buildGrabs(); W.refreshInteractive(); }
+  // ---- Buttons on the screen, for phones: no keys there. They start right below the trunk widget's, and can be dragged elsewhere
+  const quick = $('quick'), spotQ = { x: .5, y: null }; let slow = true, pull = null; try { const q = JSON.parse(W.getKV('quick') || 'null'); if (q && Number.isFinite(q.x) && Number.isFinite(q.y)) { spotQ.x = clamp(q.x); spotQ.y = clamp(q.y); } } catch { /* the first place */ }
+  function placeQuick() { const [w, h] = size(), a = quick.offsetWidth, b = quick.offsetHeight, x = Math.round(6 + spotQ.x * Math.max(0, w - a - 12)) + 'px', y = Math.round(spotQ.y === null ? Math.min(60, h - b - 6) : 6 + spotQ.y * Math.max(0, h - b - 12)) + 'px'; if (quick.style.left !== x) quick.style.left = x; if (quick.style.top !== y) quick.style.top = y; }
+  function showQuick() {
+    const s = car?.state, v = Math.abs(car?.speed || 0); slow = slow ? v < 4 : v < 1.5;
+    const on = !editing && cfg.buttons !== 'never' && (cfg.buttons === 'always' || touchy()) && !!car?.car && !!s?.world && !s.menu && !s.race && !s.cutscene && !s.hudHidden && !filming(s) && (slow || !!pull);
+    if (quick.hidden === on) { quick.hidden = !on; quick.toggleAttribute('data-widget-interactive', on); pull = null; W.refreshInteractive(); } if (!on) return; const b = quick.querySelector('[data-q=show]'), t = set.on ? 'Hide' : 'Show'; if (b.textContent !== t) b.textContent = t; if (!pull?.moved) placeQuick();
+  }
+  quick.addEventListener('pointerdown', (e) => { if (e.button) return; const q = quick.getBoundingClientRect(); pull = { id: e.pointerId, px: e.clientX, py: e.clientY, x: q.left, y: q.top, moved: false, at: e.target.closest('[data-q]')?.dataset.q }; try { quick.setPointerCapture(e.pointerId); } catch { /* already up */ } });
+  quick.addEventListener('pointermove', (e) => {
+    if (!pull || e.pointerId !== pull.id) return; const dx = e.clientX - pull.px, dy = e.clientY - pull.py; if (!pull.moved && Math.hypot(dx, dy) < 12) return; pull.moved = true;
+    const [w, h] = size(); spotQ.x = clamp((pull.x + dx - 6) / Math.max(1, w - quick.offsetWidth - 12)); spotQ.y = clamp((pull.y + dy - 6) / Math.max(1, h - quick.offsetHeight - 12)); placeQuick();
+  });
+  quick.addEventListener('pointerup', (e) => {
+    if (!pull || e.pointerId !== pull.id) return; const { moved, at } = pull; pull = null; if (moved) { W.setKV('quick', JSON.stringify(spotQ)); W.refreshInteractive(); W.releaseFocus(); return; }
+    if (at === 'menu') edit(true); else if (at === 'show') { set.on = !set.on; changed(); showQuick(); W.releaseFocus(); }
+  });
+  quick.addEventListener('pointercancel', () => { pull = null; });
+  setInterval(() => { try { showQuick(); } catch { /* next time */ } }, 200);
+  function edit(on) { editing = on; showQuick(); panel.hidden = !on; $('lines').toggleAttribute('hidden', !on); if (!on) { stopTrace(); traceSays = ''; demo = false; preview = false; track = false; if (forced !== null) setPop(null); save(); W.releaseFocus(); } paint(); buildGrabs(); W.refreshInteractive(); }
 
   // ---- Every frame ----
   let last = 0, broken = false, saidAt = 0, streetWas = ''; const filming = (st) => !!(st && (st.photo || st.drone || st.skate || st.replay)), bent = () => !!car?.mode?.photo?.on && ['fisheye', 'planet'].includes(car.mode.photo.lens);   // these lenses bend the picture, flat matrices can't follow
@@ -821,9 +973,9 @@
     const now = performance.now(), dt = clamp((now - last) / 1000, .001, .1); last = now; if (saveAt && now > saveAt) save(); const st = view?.state, open = isOpen();
     if (open !== wasOpen) { if (wasOpen === null) swingT = +open; else flipAt = now; wasOpen = open; if (editing && !grip && !panel.contains(document.activeElement)) paint(); } if (now - flipAt >= time.wait * 1000) swingT = clamp(swingT + (open ? dt / time.open : -dt / time.close));
     const usable = gl && mesh && !gl.isContextLost() && now3 && now - viewAt < 400 && st?.world && (!st.menu || filming(st)) && !st.cutscene && !bent() && !['cockpit', 'hood', 'bumper'].includes(view.camera) && view.carWorld.some((x) => x), show = usable && (set.on || editing) && !tr;
-    if (demo) { const b = now / 500, k = Math.exp(-(b % 1) * 7); heard = now; hear([k, k, .7 * Math.exp(-((b + .5) % 1) * 6), .3 * k, 0, 0, 0, 0], dt); } else if (now - heard > 250) for (const b of bands) b.env *= Math.exp(-dt / .15);
+    TEMPO.step(clamp((now - stepAt) / 1000, .001, 2), (now - heardAt) / 1000); stepAt = now; if (demo) { const b = now / 500, k = Math.exp(-(b % 1) * 7); heard = now; hear([k, k, .7 * Math.exp(-((b + .5) % 1) * 6), .3 * k, 0, 0, 0, 0], dt); } else if (now - heard > 250) for (const b of bands) b.env *= Math.exp(-dt / .15);
     if (editing && tab === 'light' && isReal() && $('street') && now - saidAt > 500) { saidAt = now; const t = streetSays(); if (t !== streetWas) $('street').outerHTML = streetWas = t; }
-    if (show) { feel(view.carWorld, now, dt); askLight(now); easeLight(now, dt); easeStreet(now, dt); face(now, dt); pose(now, dt); draw(); } else clear();
+    if (show) { feel(view.carWorld, now, dt); askLight(now); easeLight(now, dt); easeStreet(now, dt); acting(now, () => { face(now, dt); pose(now, dt); cloth(dt); draw(); }); } else clear();
     if (editing) { $('lines').toggleAttribute('hidden', !usable || preview && !track && !tr); if (usable) { lines(); if (!grip) moveGrabs(now); else { const c = grip.g.screen(); if (c && Number.isFinite(c[0])) { grip.g.el.style.left = c[0] + 'px'; grip.g.el.style.top = c[1] + 'px'; } } } }
   }
   const safe = (f) => (...a) => { try { f(...a); } catch (e) { if (!broken) { broken = true; console.error(NAME + ': ' + (e?.stack || e)); } } };
@@ -843,5 +995,5 @@
   setInterval(safe(() => { if (performance.now() - viewAt > 400) { view = null; tick(); } }), 250);
   W.on('car', safe((c) => { car = c; if (c?.car && c.carModel && c.carModel !== model) loadCar(c.carModel); }));
   W.on('settings', safe((s) => { cfg = cleanCfg(s); }));
-  W.on('hotkey', safe((id) => { if (id === 'place') edit(!editing); else if (id === 'toggle') { set.on = !set.on; changed(); paint(); } })); W.on('action', safe((id) => { if (id === 'placeNow') edit(true); }));
+  W.on('hotkey', safe((id) => { if (id === 'place') edit(!editing); else if (id === 'toggle') { set.on = !set.on; changed(); paint(); } else if (id === 'anim') play(!playing); })); W.on('action', safe((id) => { if (id === 'placeNow') edit(true); }));
 })();
